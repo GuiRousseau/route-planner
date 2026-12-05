@@ -147,7 +147,7 @@ describe('createApp', () => {
 
       expect(response.status).toBe(422);
       expect(await response.json()).toEqual({
-        error: 'Could not generate a route within the target distance',
+        error: 'A route of the requested distance could not be found from this location. Try another location.',
       });
     } finally {
       await stopServer(server.instance);

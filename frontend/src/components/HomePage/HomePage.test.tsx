@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HomePage } from './HomePage';
 
@@ -29,6 +29,7 @@ describe('HomePage', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    jest.useRealTimers();
   });
 
   it('renders the home page with input and search button', () => {
@@ -268,7 +269,9 @@ describe('HomePage', () => {
       })
       .mockResolvedValueOnce({
         ok: false,
+        status: 500,
         statusText: 'Internal Server Error',
+        json: async () => { throw new SyntaxError('Invalid JSON'); },
       });
 
     const user = userEvent.setup();
@@ -287,8 +290,85 @@ describe('HomePage', () => {
     fireEvent.click(generateButton);
 
     await waitFor(() => {
-      expect(screen.getByTestId('route-error-message')).toHaveTextContent('API error: Internal Server Error');
+      expect(screen.getByTestId('route-error-message')).toHaveTextContent('Error 500: Internal Server Error');
     });
+  });
+
+  it.each([
+    [404, 'Routing data is not available.'],
+    [422, 'No runnable path was found near the starting location. Try another location.'],
+  ])('shows the backend description and HTTP code for a %i response', async (status, error) => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status,
+        statusText: 'Request failed',
+        json: async () => ({ error }),
+      });
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    await user.click(await screen.findByRole('button', { name: 'Generate Running Route' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Error ${status}: ${error}`);
+  });
+
+  it('uses a generic message when an error response has no description or status text', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: '',
+        json: async () => ({ error: ' ' }),
+      });
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    await user.click(await screen.findByRole('button', { name: 'Generate Running Route' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Error 503: Unable to generate a route. Please try again.'
+    );
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Error 503');
+  });
+
+  it('dismisses the route error toast after ten seconds', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        statusText: 'Unprocessable Entity',
+        json: async () => ({ error: 'Try another location.' }),
+      });
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    const button = await screen.findByRole('button', { name: 'Generate Running Route' });
+
+    jest.useFakeTimers();
+    await act(async () => { fireEvent.click(button); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Error 422: Try another location.');
+    act(() => { jest.advanceTimersByTime(9999); });
+    expect(screen.getByRole('alert')).toBeVisible();
+    act(() => { jest.advanceTimersByTime(1); });
+    act(() => { jest.advanceTimersByTime(1000); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('displays error when location is not found', async () => {

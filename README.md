@@ -74,7 +74,7 @@ The server loads the snapshot and builds the routing graph before listening. Sta
 
 When the start is within 10 metres of an eligible private road, routing can use that road only to reach the public network and return to the start; other private roads remain excluded. The start is snapped to the road, and proximity does not verify the runner's permission to use it.
 
-Search for a location in the frontend and select **Generate Running Route** to view the generated route and distance on an OpenStreetMap map. Select **Regenerate Route** to request another route from the same location; the generator may return the same route. The frontend's Vite development server and preview proxy `/api` requests to the backend on port 3000.
+Search for a location in the frontend and select **Generate Running Route** to view the generated route and distance on an OpenStreetMap map. Select **Regenerate Route** to request another route from the same location; the generator may return the same route. If generation fails, a notification shows the error for 10 seconds. The frontend's Vite development server and preview proxy `/api` requests to the backend on port 3000.
 
 The refresh command uses a bounding box covering the Quebec City region and writes `backend/data/osm/quebec-city.json` when run from the backend working directory. Configure `OSM_BBOX` as `south,west,north,east`, `MAP_DATA_FILE` as an absolute path or a path relative to the process working directory, and `OSM_OVERPASS_ENDPOINT` to use a different extraction area, storage location, or Overpass-compatible endpoint. The import is not run on server startup.
 

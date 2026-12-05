@@ -6,6 +6,7 @@ import {
   Box,
   Alert,
   CircularProgress,
+  Snackbar,
   Stack,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -17,6 +18,25 @@ interface Location {
   lat: number;
   lon: number;
   display_name: string;
+}
+
+async function routeErrorMessage(response: Response): Promise<string> {
+  let description = response.statusText || 'Unable to generate a route. Please try again.';
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === 'object' &&
+      body !== null &&
+      'error' in body &&
+      typeof body.error === 'string' &&
+      body.error.trim()
+    ) {
+      description = body.error.trim();
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return `Error ${response.status}: ${description}`;
 }
 
 export function HomePage() {
@@ -82,7 +102,7 @@ export function HomePage() {
       });
 
       if (!response.ok) {
-        throw new Error(`API error: ${response.statusText}`);
+        throw new Error(await routeErrorMessage(response));
       }
 
       const result: RouteResponse = await response.json();
@@ -162,11 +182,22 @@ export function HomePage() {
           />
         )}
 
-        {routeError && (
-          <Alert severity="error" sx={{ mt: 2 }} data-testid="route-error-message">
+        <Snackbar
+          open={routeError !== null}
+          autoHideDuration={10000}
+          disableWindowBlurListener
+          onClose={(_event, reason) => {
+            if (reason !== 'clickaway') setRouteError(null);
+          }}
+        >
+          <Alert
+            severity="error"
+            data-testid="route-error-message"
+            onClose={() => setRouteError(null)}
+          >
             {routeError}
           </Alert>
-        )}
+        </Snackbar>
         <Box component="footer" sx={{ mt: 3, typography: 'caption' }}>
           Map data ©{' '}
           <a href="https://www.openstreetmap.org/copyright">

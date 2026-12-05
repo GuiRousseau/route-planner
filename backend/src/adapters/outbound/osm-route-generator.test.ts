@@ -71,7 +71,7 @@ describe('OsmRouteGenerator', () => {
       tags: { highway: 'residential', access: 'private' },
     };
     const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
-    await expect(generator.execute({ lat: 0.015, lon: 0 })).rejects.toThrow('Private start road is not connected');
+    await expect(generator.execute({ lat: 0.015, lon: 0 })).rejects.toThrow('The starting road does not connect to a runnable path. Try another location.');
   });
 
   it('builds a round trip of about 5 km that starts and ends at the same node', async () => {
@@ -161,7 +161,9 @@ describe('OsmRouteGenerator', () => {
 
   it('fails when the start point is far from any way', async () => {
     const generator = await OsmRouteGenerator.create(repositoryOf(gridSnapshot()));
-    await expect(generator.execute({ lat: 10, lon: 10 })).rejects.toBeInstanceOf(RouteNotFoundError);
+    await expect(generator.execute({ lat: 10, lon: 10 })).rejects.toThrow(
+      'No runnable path was found near the starting location. Try another location.'
+    );
   });
 
   it('fails when no OSM network was imported', async () => {
