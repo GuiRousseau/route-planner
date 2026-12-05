@@ -46,27 +46,27 @@ export class OsmRouteGenerator implements RouteGenerator {
     const graph = this.graph;
     const privateStart = privateStartConnector(this.ways, graph, startPoint);
     if (privateStart && privateStart.path.length === 0) {
-      throw new RouteNotFoundError('Private start road is not connected to a runnable way');
+      throw new RouteNotFoundError('The starting road does not connect to a runnable path. Try another location.');
     }
     const connector = privateStart?.path;
     const graphStart = connector ? connector[connector.length - 1] : startPoint;
     const start = privateStart ? privateStart.node : findNearestNode(graph, graphStart);
-    if (start === null) throw new RouteNotFoundError('No runnable way found near the start point');
+    if (start === null) throw new RouteNotFoundError('No runnable path was found near the starting location. Try another location.');
 
     const startCoordinate = graph.nodes.get(start)!;
     if (haversineMeters(graphStart, startCoordinate) > MAX_START_SNAP_METERS) {
-      throw new RouteNotFoundError('No runnable way found near the start point');
+      throw new RouteNotFoundError('No runnable path was found near the starting location. Try another location.');
     }
 
     const accessDistance = connector ? connector.slice(1).reduce(
       (sum, point, i) => sum + haversineMeters(connector[i], point), 0
     ) : 0;
     const half = targetDistanceMeters / 2 - accessDistance;
-    if (half <= 0) throw new RouteNotFoundError('Could not generate a route within the target distance');
+    if (half <= 0) throw new RouteNotFoundError('A route of the requested distance could not be found from this location. Try another location.');
     const outbound = shortestPaths(graph, start, undefined, half * (1 + DISTANCE_TOLERANCE * 2));
 
     const candidates = [...outbound.distances].filter(([id]) => id !== start);
-    if (candidates.length === 0) throw new RouteNotFoundError('Start point is not connected to any runnable way');
+    if (candidates.length === 0) throw new RouteNotFoundError('The starting location is not connected to a runnable path. Try another location.');
 
     const band = candidates.filter(
       ([, distance]) => Math.abs(distance - half) <= half * DISTANCE_TOLERANCE
@@ -85,7 +85,7 @@ export class OsmRouteGenerator implements RouteGenerator {
     const back = shortestPaths(graph, turnaround, (edge) =>
       outEdges.has(`${edge.from}-${edge.to}`) ? edge.length * REUSE_PENALTY : edge.length
     );
-    if (!back.distances.has(start)) throw new RouteNotFoundError('Could not find a way back to the start point');
+    if (!back.distances.has(start)) throw new RouteNotFoundError('Could not find a route back to the starting location. Try another location.');
     let backPath = pathTo(back, start);
     let fullPath = [...outPath, ...backPath.slice(1)];
     let distance = pathLength(graph, fullPath) + 2 * accessDistance;
@@ -97,7 +97,7 @@ export class OsmRouteGenerator implements RouteGenerator {
       fullPath = [...outPath, ...backPath.slice(1)];
       distance = pathLength(graph, fullPath) + 2 * accessDistance;
       if (distance < minDistance || distance > maxDistance) {
-        throw new RouteNotFoundError('Could not generate a route within the target distance');
+        throw new RouteNotFoundError('A route of the requested distance could not be found from this location. Try another location.');
       }
     }
 
