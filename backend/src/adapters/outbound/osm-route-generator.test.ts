@@ -14,6 +14,66 @@ const repositoryOf = (snapshot: OsmNetworkSnapshot | null) => ({
 const start = { lat: 46.8, lon: -71.2 };
 
 describe('OsmRouteGenerator', () => {
+  it('allows only the starting private road as an access path and returns to the start', async () => {
+    const snapshot: OsmNetworkSnapshot = {
+      sourceTimestamp: '', importedAt: '',
+      bounds: { south: -1, west: -1, north: 1, east: 1 },
+      ways: [
+        { id: 1, nodes: [1, 2], geometry: [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.001 }], tags: { highway: 'residential', access: 'private' } },
+        { id: 2, nodes: [2, 3], geometry: [{ lat: 0, lon: 0.001 }, { lat: 0, lon: 0.023 }], tags: { highway: 'residential' } },
+        { id: 3, nodes: [3, 4], geometry: [{ lat: 0, lon: 0.023 }, { lat: 0, lon: 0.04 }], tags: { highway: 'residential', access: 'private' } },
+      ],
+    };
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
+    const startPoint = { lat: 0, lon: 0.0005 };
+    const route = await generator.execute(startPoint);
+    expect(route.waypoints[0].lat).toBeCloseTo(startPoint.lat, 8);
+    expect(route.waypoints[0].lon).toBeCloseTo(startPoint.lon, 8);
+    expect(route.waypoints.at(-1)).toEqual(route.waypoints[0]);
+    expect(route.waypoints).not.toContainEqual({ lat: 0, lon: 0.04 });
+    expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
+    expect(route.distanceMeters).toBeLessThanOrEqual(5500);
+
+    const justInside = await generator.execute({ lat: 0.000089, lon: 0.0005 });
+    expect(justInside.waypoints[0].lon).toBeCloseTo(0.0005, 6);
+    const justOutside = await generator.execute({ lat: 0.000091, lon: 0.0005 });
+    expect(justOutside.waypoints[0]).toEqual({ lat: 0, lon: 0.001 });
+  });
+
+  it('does not open a private road when the start is more than 10 metres away', async () => {
+    const snapshot = loopSnapshot([]);
+    snapshot.ways[1] = {
+      id: 2, nodes: [1, 4],
+      geometry: [{ lat: 0, lon: 0 }, { lat: 0.02, lon: 0 }],
+      tags: { highway: 'residential', access: 'private' },
+    };
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
+    const route = await generator.execute({ lat: 0, lon: 0.0225 });
+    expect(route.waypoints).not.toContainEqual({ lat: 0.02, lon: 0 });
+  });
+
+  it('does not permit roads marked foot=no even when starting on them', async () => {
+    const snapshot = loopSnapshot([]);
+    snapshot.ways[1] = {
+      id: 2, nodes: [1, 4],
+      geometry: [{ lat: 0, lon: 0 }, { lat: 0.02, lon: 0 }],
+      tags: { highway: 'residential', access: 'private', foot: 'no' },
+    };
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
+    await expect(generator.execute({ lat: 0.01, lon: 0 })).rejects.toBeInstanceOf(RouteNotFoundError);
+  });
+
+  it('rejects a private start road without a public connection', async () => {
+    const snapshot = loopSnapshot([]);
+    snapshot.ways[1] = {
+      id: 2, nodes: [4, 5],
+      geometry: [{ lat: 0.01, lon: 0 }, { lat: 0.02, lon: 0 }],
+      tags: { highway: 'residential', access: 'private' },
+    };
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
+    await expect(generator.execute({ lat: 0.015, lon: 0 })).rejects.toThrow('Private start road is not connected');
+  });
+
   it('builds a round trip of about 5 km that starts and ends at the same node', async () => {
     const generator = await OsmRouteGenerator.create(repositoryOf(gridSnapshot()), () => 0.5);
     const route = await generator.execute(start);

@@ -147,4 +147,23 @@ describe('OverpassApiDataSource', () => {
       })
     ).rejects.toThrow('Overpass request failed: 429');
   });
+
+  it('rejects incomplete data and error remarks returned with a successful HTTP status', async () => {
+    const bounds = { south: 46.65, west: -71.65, north: 47.05, east: -70.75 };
+    for (const { body, message } of [
+      { body: { remark: 'Query timed out' }, message: 'Overpass query failed: Query timed out' },
+      { body: { osm3s: {}, elements: [] }, message: 'Overpass response is missing its source timestamp' },
+      {
+        body: { osm3s: { timestamp_osm_base: '2026-10-30' }, elements: [{ type: 'way', id: 1, nodes: [1, 2], tags: { highway: 'path' } }] },
+        message: 'Overpass returned an incomplete highway way',
+      },
+    ]) {
+      const source = new OverpassApiDataSource(
+        'https://overpass.example/api/interpreter',
+        () => new Date(),
+        async () => new Response(JSON.stringify(body), { status: 200 })
+      );
+      await expect(source.fetchNetworkWays(bounds)).rejects.toThrow(message);
+    }
+  });
 });

@@ -15,7 +15,8 @@ import {
   type RouteGraph,
 } from './osm-route-graph.ts';
 import type { OsmNetworkRepository } from '../../application/ports/outbound/osm-network-repository.ts';
-import type { OsmNetworkSnapshot } from '../../domain/osm/osm-network.ts';
+import type { OsmHighwayWay, OsmNetworkSnapshot } from '../../domain/osm/osm-network.ts';
+import { privateStartConnector } from './osm-private-start.ts';
 
 export const DEFAULT_TARGET_DISTANCE_METERS = 5000;
 const DISTANCE_TOLERANCE = 0.1;
@@ -25,7 +26,8 @@ const REUSE_PENALTY = 5;
 export class OsmRouteGenerator implements RouteGenerator {
   private constructor(
     private readonly random: () => number,
-    private readonly graph: RouteGraph
+    private readonly graph: RouteGraph,
+    private readonly ways: OsmHighwayWay[]
   ) {}
 
   static async create(
@@ -34,7 +36,7 @@ export class OsmRouteGenerator implements RouteGenerator {
   ): Promise<OsmRouteGenerator> {
     const snapshot = await repository.load();
     if (!snapshot) throw new RouteNetworkNotAvailableError('OSM network has not been imported yet');
-    return new OsmRouteGenerator(random, buildUsableGraph(snapshot));
+    return new OsmRouteGenerator(random, buildUsableGraph(snapshot), snapshot.ways);
   }
 
   async execute(
@@ -42,15 +44,25 @@ export class OsmRouteGenerator implements RouteGenerator {
     targetDistanceMeters = DEFAULT_TARGET_DISTANCE_METERS
   ): Promise<GeneratedRoute> {
     const graph = this.graph;
-    const start = findNearestNode(graph, startPoint);
+    const privateStart = privateStartConnector(this.ways, graph, startPoint);
+    if (privateStart && privateStart.path.length === 0) {
+      throw new RouteNotFoundError('Private start road is not connected to a runnable way');
+    }
+    const connector = privateStart?.path;
+    const graphStart = connector ? connector[connector.length - 1] : startPoint;
+    const start = privateStart ? privateStart.node : findNearestNode(graph, graphStart);
     if (start === null) throw new RouteNotFoundError('No runnable way found near the start point');
 
     const startCoordinate = graph.nodes.get(start)!;
-    if (haversineMeters(startPoint, startCoordinate) > MAX_START_SNAP_METERS) {
+    if (haversineMeters(graphStart, startCoordinate) > MAX_START_SNAP_METERS) {
       throw new RouteNotFoundError('No runnable way found near the start point');
     }
 
-    const half = targetDistanceMeters / 2;
+    const accessDistance = connector ? connector.slice(1).reduce(
+      (sum, point, i) => sum + haversineMeters(connector[i], point), 0
+    ) : 0;
+    const half = targetDistanceMeters / 2 - accessDistance;
+    if (half <= 0) throw new RouteNotFoundError('Could not generate a route within the target distance');
     const outbound = shortestPaths(graph, start, undefined, half * (1 + DISTANCE_TOLERANCE * 2));
 
     const candidates = [...outbound.distances].filter(([id]) => id !== start);
@@ -76,14 +88,14 @@ export class OsmRouteGenerator implements RouteGenerator {
     if (!back.distances.has(start)) throw new RouteNotFoundError('Could not find a way back to the start point');
     let backPath = pathTo(back, start);
     let fullPath = [...outPath, ...backPath.slice(1)];
-    let distance = pathLength(graph, fullPath);
+    let distance = pathLength(graph, fullPath) + 2 * accessDistance;
 
     const minDistance = targetDistanceMeters * (1 - DISTANCE_TOLERANCE);
     const maxDistance = targetDistanceMeters * (1 + DISTANCE_TOLERANCE);
     if (distance < minDistance || distance > maxDistance) {
       backPath = [...outPath].reverse();
       fullPath = [...outPath, ...backPath.slice(1)];
-      distance = pathLength(graph, fullPath);
+      distance = pathLength(graph, fullPath) + 2 * accessDistance;
       if (distance < minDistance || distance > maxDistance) {
         throw new RouteNotFoundError('Could not generate a route within the target distance');
       }
@@ -92,7 +104,9 @@ export class OsmRouteGenerator implements RouteGenerator {
     return {
       distanceMeters: Math.round(distance),
       targetDistanceMeters,
-      waypoints: fullPath.map((id) => graph.nodes.get(id)!),
+      waypoints: connector
+        ? [...connector.slice(0, -1), ...fullPath.map((id) => graph.nodes.get(id)!), ...connector.slice(0, -1).reverse()]
+        : fullPath.map((id) => graph.nodes.get(id)!),
     };
   }
 }
