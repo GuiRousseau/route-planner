@@ -8,7 +8,8 @@ import type {
 
 interface OverpassResponse {
   osm3s: { timestamp_osm_base: string };
-  elements: unknown[];
+  ways: unknown[];
+  nodes: unknown[];
 }
 
 export class OverpassApiDataSource implements OsmDataSource {
@@ -38,7 +39,12 @@ export class OverpassApiDataSource implements OsmDataSource {
       sourceTimestamp: overpassResponse.osm3s.timestamp_osm_base,
       importedAt: this.now().toISOString(),
       bounds,
-      ways: overpassResponse.elements.map(parseHighwayWay),
+      ways: overpassResponse.ways.map(parseHighwayWay),
+      nodeTags: Object.fromEntries(
+        overpassResponse.nodes
+          .map(parseNodeTags)
+          .filter(([, tags]) => Object.keys(tags).length > 0)
+      ),
     };
   }
 }
@@ -57,6 +63,8 @@ function buildNetworkQuery(bounds: OsmBounds): string {
     // Exclude freeway-type and non-existent ways; routing policy interprets the remaining access tags.
     `way["highway"]["highway"!~"^(${EXCLUDED_HIGHWAY_TYPES.join('|')})$"](${bounds.south},${bounds.west},${bounds.north},${bounds.east});`,
     'out body geom;',
+    '>;',
+    'out body;',
   ].join('\n');
 }
 
@@ -86,8 +94,26 @@ function parseOverpassResponse(payload: unknown): OverpassResponse {
 
   return {
     osm3s: { timestamp_osm_base: metadata.timestamp_osm_base },
-    elements: response.elements,
+    ways: response.elements.filter(
+      (element) => typeof element === 'object' && element !== null &&
+        (element as Record<string, unknown>).type === 'way'
+    ),
+    nodes: response.elements.filter(
+      (element) => typeof element === 'object' && element !== null &&
+        (element as Record<string, unknown>).type === 'node'
+    ),
   };
+}
+
+function parseNodeTags(value: unknown): [string, Record<string, string>] {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('Overpass returned an invalid node');
+  }
+  const node = value as Record<string, unknown>;
+  if (node.type !== 'node' || !isFiniteNumber(node.id)) {
+    throw new Error('Overpass returned an invalid node');
+  }
+  return [String(node.id), parseTags(node.tags ?? {})];
 }
 
 function parseHighwayWay(value: unknown): OsmHighwayWay {

@@ -34,6 +34,7 @@ export function createRouteRouter(generateRoute: RouteGenerator): Router {
       } else if (error instanceof RouteNotFoundError) {
         response.status(422).json({ error: error.message });
       } else {
+        console.error('Failed to generate route:', error);
         response.status(500).json({ error: 'Failed to generate route' });
       }
     }

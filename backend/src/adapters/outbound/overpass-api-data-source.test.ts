@@ -52,6 +52,7 @@ describe('OverpassApiDataSource', () => {
               ],
               tags: { highway: 'unclassified' },
             },
+            { type: 'node', id: 8, lat: 46.87, lon: -71.27, tags: { barrier: 'gate', foot: 'no' } },
           ],
         }),
         { status: 200 }
@@ -74,6 +75,7 @@ describe('OverpassApiDataSource', () => {
       sourceTimestamp: '2026-10-30T12:00:00Z',
       importedAt: '2026-10-31T12:00:00.000Z',
       bounds: { south: 46.65, west: -71.65, north: 47.05, east: -70.75 },
+      nodeTags: { 8: { barrier: 'gate', foot: 'no' } },
       ways: [
         {
           id: 123,
@@ -127,6 +129,7 @@ describe('OverpassApiDataSource', () => {
     expect(query).toContain(
       'way["highway"]["highway"!~"^(motorway|motorway_link|construction|proposed|raceway)$"]',
     );
+    expect(query).toContain('>;\nout body;');
     expect(query).not.toContain('foot=');
     expect(query).not.toContain('sidewalk=');
   });

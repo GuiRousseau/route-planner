@@ -12,6 +12,14 @@ export interface RouteGraph {
   edges: Map<number, GraphEdge[]>;
 }
 
+export interface NearestRoadSegment {
+  from: number;
+  to: number;
+  point: OsmCoordinate;
+  distance: number;
+  fraction: number;
+}
+
 export interface ShortestPaths {
   distances: Map<number, number>;
   previous: Map<number, number>;
@@ -28,7 +36,18 @@ const EXCLUDED_HIGHWAYS = new Set([
   'bus_guideway',
   'busway',
 ]);
-const BLOCKED_ACCESS = new Set(['no', 'private']);
+const BLOCKED_ACCESS = new Set(['no', 'private', 'permit', 'customers', 'use_sidepath']);
+const BLOCKED_BARRIERS = new Set([
+  'wall',
+  'fence',
+  'retaining_wall',
+  'city_wall',
+  'ditch',
+  'hedge',
+  'block',
+  'jersey_barrier',
+]);
+const ALLOWED_FOOT = new Set(['yes', 'designated', 'permissive']);
 
 const EARTH_RADIUS_METERS = 6_371_000;
 
@@ -45,10 +64,19 @@ export function haversineMeters(a: OsmCoordinate, b: OsmCoordinate): number {
 export function isRunnableWay(tags: Record<string, string>): boolean {
   const highway = tags.highway;
   if (!highway || EXCLUDED_HIGHWAYS.has(highway)) return false;
-  if (BLOCKED_ACCESS.has(tags.foot) || (tags.foot === undefined && BLOCKED_ACCESS.has(tags.access))) {
-    return false;
-  }
-  return true;
+  return !BLOCKED_ACCESS.has(tags.foot ?? tags.access);
+}
+
+export function isRunnableNode(tags: Record<string, string> = {}): boolean {
+  if (BLOCKED_ACCESS.has(tags.foot ?? tags.access)) return false;
+  return !BLOCKED_BARRIERS.has(tags.barrier) || ALLOWED_FOOT.has(tags.foot);
+}
+
+export function oneWayFootDirection(tags: Record<string, string>): 1 | -1 | 0 {
+  const direction = tags['oneway:foot'];
+  if (direction === 'yes' || direction === '1' || direction === 'true') return 1;
+  if (direction === '-1') return -1;
+  return 0;
 }
 
 // TODO: Profile graph performance and consider spatial indexing or a routing engine if needed.
@@ -67,43 +95,86 @@ export function buildRouteGraph(snapshot: OsmNetworkSnapshot): RouteGraph {
     if (way.nodes.length !== way.geometry.length) continue;
 
     for (let i = 0; i < way.nodes.length; i++) {
+      if (!isRunnableNode(snapshot.nodeTags?.[way.nodes[i]])) continue;
       nodes.set(way.nodes[i], way.geometry[i]);
       if (i === 0) continue;
 
       const from = way.nodes[i - 1];
       const to = way.nodes[i];
-      if (from === to) continue;
+      if (from === to || !nodes.has(from) || !nodes.has(to)) continue;
       const length = haversineMeters(way.geometry[i - 1], way.geometry[i]);
-      addEdge({ from, to, length });
-      addEdge({ from: to, to: from, length });
+      const direction = oneWayFootDirection(way.tags);
+      if (direction >= 0) addEdge({ from, to, length });
+      if (direction <= 0) addEdge({ from: to, to: from, length });
     }
   }
 
   return { nodes, edges };
 }
 
-export function findNearestNode(
+export function nearestRoadSegment(
   graph: RouteGraph,
   point: OsmCoordinate
-): number | null {
-  let best: number | null = null;
-  let bestDistance = Infinity;
-  for (const [id, coordinate] of graph.nodes) {
-    if (!graph.edges.has(id)) continue;
-    const distance = haversineMeters(point, coordinate);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = id;
+): NearestRoadSegment | null {
+  let best: NearestRoadSegment | null = null;
+  const seen = new Set<string>();
+  for (const [from, edges] of graph.edges) {
+    for (const edge of edges) {
+      const key = from < edge.to ? `${from}-${edge.to}` : `${edge.to}-${from}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const start = graph.nodes.get(from);
+      const end = graph.nodes.get(edge.to);
+      if (!start || !end) continue;
+      const projection = projectPoint(point, start, end);
+      const distance = haversineMeters(point, projection.point);
+      if (!best || distance < best.distance) {
+        best = { from, to: edge.to, ...projection, distance };
+      }
     }
   }
   return best;
+}
+
+export function splitRouteGraphAtPoint(
+  source: RouteGraph,
+  from: number,
+  to: number,
+  id: number,
+  point: OsmCoordinate
+): RouteGraph {
+  const graph: RouteGraph = {
+    nodes: new Map(source.nodes),
+    edges: new Map([...source.edges].map(([node, edges]) => [node, edges.map((edge) => ({ ...edge }))])),
+  };
+  graph.nodes.set(id, point);
+  graph.edges.set(id, []);
+
+  const splitDirection = (edgeFrom: number, edgeTo: number) => {
+    const edges = graph.edges.get(edgeFrom) ?? [];
+    const matches = edges.filter((edge) => edge.to === edgeTo);
+    if (matches.length === 0) return;
+    graph.edges.set(edgeFrom, edges.filter((edge) => edge.to !== edgeTo));
+    const start = graph.nodes.get(edgeFrom)!;
+    const end = graph.nodes.get(edgeTo)!;
+    const firstLength = haversineMeters(start, point);
+    const secondLength = haversineMeters(point, end);
+    for (const _edge of matches) {
+      graph.edges.get(edgeFrom)!.push({ from: edgeFrom, to: id, length: firstLength });
+      graph.edges.get(id)!.push({ from: id, to: edgeTo, length: secondLength });
+    }
+  };
+  splitDirection(from, to);
+  splitDirection(to, from);
+  return graph;
 }
 
 export function shortestPaths(
   graph: RouteGraph,
   source: number,
   edgeCost: (edge: GraphEdge) => number = (edge) => edge.length,
-  maxCost = Infinity
+  maxCost = Infinity,
+  target?: number
 ): ShortestPaths {
   const distances = new Map<number, number>([[source, 0]]);
   const previous = new Map<number, number>();
@@ -113,6 +184,7 @@ export function shortestPaths(
   while (queue.size > 0) {
     const { id, priority } = queue.pop()!;
     if (priority > (distances.get(id) ?? Infinity)) continue;
+    if (id === target) break;
 
     for (const edge of graph.edges.get(id) ?? []) {
       const candidate = priority + edgeCost(edge);
@@ -126,6 +198,32 @@ export function shortestPaths(
   }
 
   return { distances, previous };
+}
+
+function projectPoint(
+  point: OsmCoordinate,
+  start: OsmCoordinate,
+  end: OsmCoordinate
+): { point: OsmCoordinate; fraction: number } {
+  const wrap = (degrees: number) => ((degrees + 540) % 360) - 180;
+  const scale = Math.cos(point.lat * Math.PI / 180);
+  const ax = wrap(start.lon - point.lon) * scale;
+  const ay = start.lat - point.lat;
+  const bx = wrap(end.lon - point.lon) * scale;
+  const by = end.lat - point.lat;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const fraction = lengthSquared === 0
+    ? 0
+    : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lengthSquared));
+  return {
+    point: {
+      lat: start.lat + (end.lat - start.lat) * fraction,
+      lon: wrap(start.lon + wrap(end.lon - start.lon) * fraction),
+    },
+    fraction,
+  };
 }
 
 export function pathTo(paths: ShortestPaths, target: number): number[] {

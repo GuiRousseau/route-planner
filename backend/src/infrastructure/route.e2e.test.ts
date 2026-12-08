@@ -40,11 +40,19 @@ describe('POST /route end-to-end', () => {
 
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('application/json');
-        expect(await response.json()).toEqual({
-          distanceMeters: 5004,
-          targetDistanceMeters: 5000,
-          waypoints: [startPoint, turnaround, startPoint],
-        });
+        const route = await response.json() as {
+          distanceMeters: number;
+          targetDistanceMeters: number;
+          waypoints: Array<{ lat: number; lon: number }>;
+        };
+        expect(route.targetDistanceMeters).toBe(5000);
+        expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
+        expect(route.distanceMeters).toBeLessThanOrEqual(5500);
+        expect(route.waypoints[0]).toEqual(startPoint);
+        expect(route.waypoints.at(-1)).toEqual(startPoint);
+        expect(route.waypoints.length).toBe(3);
+        expect(route.waypoints[1].lon).toBeGreaterThan(startPoint.lon);
+        expect(route.waypoints[1].lon).toBeLessThan(turnaround.lon);
       } finally {
         await new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));

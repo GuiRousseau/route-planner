@@ -28,11 +28,12 @@ describe('privateStartConnector', () => {
       { lat: 0, lon: 0.011 },
     ]);
 
-    const result = privateStartConnector([way], publicGraph, { lat: 0, lon: 0.009 });
+    const result = privateStartConnector([way], undefined, publicGraph, { lat: 0, lon: 0.009 });
 
-    expect(result?.node).toBe(3);
-    expect(result?.path.at(-1)).toEqual({ lat: 0, lon: 0.011 });
-    expect(result?.path[0].lon).toBeCloseTo(0.009, 7);
+    expect(result?.paths.map((path) => path.node)).toEqual([3, 1]);
+    expect(result?.paths[0].path.at(-1)).toEqual({ lat: 0, lon: 0.011 });
+    expect(result?.paths[0].path[0].lon).toBeCloseTo(0.009, 7);
+    expect(result?.distance).toBeCloseTo(0, 7);
   });
 
   it('chooses the nearest private road rather than the first one in the snapshot', () => {
@@ -45,10 +46,10 @@ describe('privateStartConnector', () => {
       { lat: 0, lon: 0.01 },
     ]);
 
-    const result = privateStartConnector([farther, nearer], publicGraph, { lat: 0.00001, lon: 0.005 });
+    const result = privateStartConnector([farther, nearer], undefined, publicGraph, { lat: 0.00001, lon: 0.005 });
 
-    expect(result?.node).toBe(1);
-    expect(result?.path[0].lat).toBeCloseTo(0, 7);
+    expect(result?.paths[0].node).toBe(1);
+    expect(result?.paths[0].path[0].lat).toBeCloseTo(0, 7);
   });
 
   it('matches a segment crossing the antimeridian without matching a distant point', () => {
@@ -61,11 +62,11 @@ describe('privateStartConnector', () => {
       edges: new Map([[10, [{ from: 10, to: 12, length: 1 }]]]),
     };
 
-    const result = privateStartConnector([way], graph, { lat: 0, lon: 180 });
+    const result = privateStartConnector([way], undefined, graph, { lat: 0, lon: 180 });
 
-    expect(result?.node).toBe(10);
-    expect(result?.path[0].lon).toBeCloseTo(-180, 7);
-    expect(privateStartConnector([way], graph, { lat: 0, lon: 0 })).toBeNull();
+    expect(result?.paths[0].node).toBe(10);
+    expect(result?.paths[0].path[0].lon).toBeCloseTo(-180, 7);
+    expect(privateStartConnector([way], undefined, graph, { lat: 0, lon: 0 })).toBeNull();
   });
 
   it('does not open no-access or otherwise excluded roads', () => {
@@ -76,7 +77,17 @@ describe('privateStartConnector', () => {
       { highway: 'motorway', access: 'private' },
     ];
     for (const tags of restrictedTags) {
-      expect(privateStartConnector([{ id: 1, nodes: [1, 2], geometry, tags }], publicGraph, { lat: 0, lon: 0.005 })).toBeNull();
+      expect(privateStartConnector([{ id: 1, nodes: [1, 2], geometry, tags }], undefined, publicGraph, { lat: 0, lon: 0.005 })).toBeNull();
     }
+  });
+
+  it('does not use a private connector that forbids pedestrian direction reversal', () => {
+    const way = privateWay(1, [1, 2], [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 0.01 },
+    ]);
+    way.tags['oneway:foot'] = 'yes';
+
+    expect(privateStartConnector([way], undefined, publicGraph, { lat: 0, lon: 0.005 })).toBeNull();
   });
 });
