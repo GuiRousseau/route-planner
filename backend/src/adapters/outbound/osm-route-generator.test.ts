@@ -146,6 +146,29 @@ describe('OsmRouteGenerator', () => {
     expect(route.distanceMeters).toBeLessThanOrEqual(5500);
   });
 
+  it('interpolates turnarounds across the antimeridian', async () => {
+    const startPoint = { lat: 0, lon: 179.98 };
+    const snapshot: OsmNetworkSnapshot = {
+      sourceTimestamp: '',
+      importedAt: '',
+      bounds: { south: -1, west: -180, north: 1, east: 180 },
+      ways: [{
+        id: 1,
+        nodes: [1, 2],
+        geometry: [startPoint, { lat: 0, lon: -179.98 }],
+        tags: { highway: 'residential' },
+      }],
+    };
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot));
+    const route = await generator.execute(startPoint);
+
+    expect(route.waypoints[0]).toEqual(startPoint);
+    expect(route.waypoints.at(-1)).toEqual(startPoint);
+    expect(Math.abs(route.waypoints[1].lon)).toBeGreaterThan(179.9);
+    expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
+    expect(route.distanceMeters).toBeLessThanOrEqual(5500);
+  });
+
   it('does not reverse a pedestrian one-way outbound path for the return', async () => {
     const snapshot: OsmNetworkSnapshot = {
       sourceTimestamp: '',

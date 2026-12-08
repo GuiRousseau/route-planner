@@ -138,9 +138,11 @@ function generateRoute(
       if (fraction <= 0 || fraction >= 1) continue;
       const startPoint = graph.nodes.get(from)!;
       const endPoint = graph.nodes.get(edge.to)!;
+      // Take the short longitude path so segments crossing ±180° stay near the antimeridian.
+      const longitudeDelta = ((endPoint.lon - startPoint.lon + 540) % 360) - 180;
       const point = {
         lat: startPoint.lat + (endPoint.lat - startPoint.lat) * fraction,
-        lon: startPoint.lon + (endPoint.lon - startPoint.lon) * fraction,
+        lon: ((startPoint.lon + longitudeDelta * fraction + 540) % 360) - 180,
       };
       const candidateGraph = splitRouteGraphAtPoint(graph, from, edge.to, virtualId, point);
       candidates.push({
