@@ -74,6 +74,61 @@ describe('route endpoint', () => {
     });
   });
 
+  it('returns a GPX document for route waypoints', async () => {
+    await withRouteServer({
+      execute: async () => ({
+        distanceMeters: 5000,
+        targetDistanceMeters: 5000,
+        waypoints: [],
+      }),
+    }, async (url) => {
+      const response = await fetch(`${url.slice(0, -'/route'.length)}/download/gpx`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          waypoints: [
+            { lat: 46.8, lon: -71.2 },
+            { lat: 46.81, lon: -71.21 },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('application/gpx+xml');
+      expect(response.headers.get('content-disposition')).toBe(
+        'attachment; filename="route.gpx"'
+      );
+      expect(await response.text()).toContain(
+        '<trkpt lat="46.8" lon="-71.2"></trkpt>'
+      );
+    });
+  });
+
+  it('rejects GPX requests without at least two valid waypoints', async () => {
+    await withRouteServer({
+      execute: async () => ({
+        distanceMeters: 5000,
+        targetDistanceMeters: 5000,
+        waypoints: [],
+      }),
+    }, async (url) => {
+      for (const body of [
+        '{}',
+        '{"waypoints":[]}',
+        '{"waypoints":[{"lat":46.8,"lon":-71.2}]}',
+        '{"waypoints":[{"lat":"46.8","lon":-71.2},{"lat":46.81,"lon":-71.21}]}',
+        '{"waypoints":[{"lat":90.1,"lon":0},{"lat":46.81,"lon":-71.21}]}',
+      ]) {
+        const response = await fetch(`${url.slice(0, -'/route'.length)}/download/gpx`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        });
+        expect(response.status).toBe(400);
+      }
+    });
+  });
+
   it('passes geographic boundary coordinates to the generator', async () => {
     const execute = mock(async (start: RouteCoordinate) => ({
       distanceMeters: 5000,

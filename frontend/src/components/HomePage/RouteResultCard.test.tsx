@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { map, polyline, tileLayer } from 'leaflet';
 import { RouteResultCard } from './RouteResultCard';
 
@@ -28,7 +28,7 @@ it('keeps routes crossing the antimeridian local on the map', () => {
   expect(Math.abs(coordinates[2][1] - coordinates[1][1])).toBeLessThan(1);
 });
 
-it('provides the route coordinates and a GPX download', () => {
+it('provides the route coordinates and downloads a backend GPX file', async () => {
   const waypoints = [{ lat: 46.8, lon: -71.2 }, { lat: 46.81, lon: -71.21 }];
   render(<RouteResultCard
     route={{ distanceMeters: 5000, targetDistanceMeters: 5000, waypoints }}
@@ -40,11 +40,29 @@ it('provides the route coordinates and a GPX download', () => {
   const list = screen.getByRole('list', { name: 'Route coordinates' });
   expect(within(list).getAllByRole('listitem')).toHaveLength(2);
   expect(list).toHaveTextContent('Latitude 46.8, longitude -71.2');
-  const download = screen.getByRole('link', { name: /download route as gpx/i });
-  expect(download).toHaveAttribute('download', 'route.gpx');
-  expect(decodeURIComponent(download.getAttribute('href')!)).toContain(
-    '<trkpt lat="46.81" lon="-71.21"></trkpt>'
-  );
+  const createObjectUrl = jest.fn(() => 'blob:route');
+  const revokeObjectUrl = jest.fn();
+  Object.defineProperty(URL, 'createObjectURL', { value: createObjectUrl, configurable: true });
+  Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectUrl, configurable: true });
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    blob: async () => new Blob([
+      '<gpx><trk><trkseg><trkpt lat="46.81" lon="-71.21"></trkpt></trkseg></trk></gpx>',
+    ], { type: 'application/gpx+xml' }),
+  } as Response));
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: /download route as gpx/i }));
+
+  await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith('blob:route'));
+  expect(fetch).toHaveBeenCalledWith('/api/download/gpx', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ waypoints }),
+  });
+  expect(createObjectUrl).toHaveBeenCalled();
+  expect(revokeObjectUrl).toHaveBeenCalledWith('blob:route');
+  expect(click).toHaveBeenCalled();
 });
 
 it('draws the route in waypoint order, fits it on the map, and cleans up', () => {

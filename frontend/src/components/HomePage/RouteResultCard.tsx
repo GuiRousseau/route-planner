@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Card, CardContent, CircularProgress, Typography } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { map, polyline, tileLayer, type LatLngTuple } from 'leaflet';
@@ -12,8 +12,31 @@ interface RouteResultCardProps {
 
 export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResultCardProps) {
   const mapElement = useRef<HTMLDivElement>(null);
-  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Route Planner" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Planned route</name><trkseg>${route.waypoints.map(({ lat, lon }) => `<trkpt lat="${lat}" lon="${lon}"></trkpt>`).join('')}</trkseg></trk></gpx>`;
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const response = await fetch('/api/download/gpx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ waypoints: route.waypoints }),
+      });
+      if (!response.ok) throw new Error('Failed to export route as GPX');
+
+      const gpx = await response.blob();
+      const downloadUrl = URL.createObjectURL(gpx);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = 'route.gpx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     if (!mapElement.current) return;
@@ -55,11 +78,15 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
             ))}
           </ol>
         </details>
-        <Typography>
-          <a href={`data:application/gpx+xml;charset=utf-8,${encodeURIComponent(gpx)}`} download="route.gpx">
-            Download route as GPX for a navigation app
-          </a>
-        </Typography>
+        <Button
+          variant="outlined"
+          disabled={loading || downloading}
+          startIcon={downloading ? <CircularProgress size={20} /> : undefined}
+          sx={{ mt: 1 }}
+          onClick={handleDownload}
+        >
+          {downloading ? 'Downloading GPX...' : 'Download route as GPX for a navigation app'}
+        </Button>
         <Button
           fullWidth
           variant="contained"
