@@ -55,7 +55,7 @@ export class OsmRouteGenerator implements RouteGenerator {
 
     if (privateStart && (!publicStart || privateStart.distance < publicStart.distance)) {
       if (privateStart.paths.length === 0) {
-        throw new RouteNotFoundError('Private start road is not connected to a runnable way');
+        throw new RouteNotFoundError('The private road at the starting location is not connected to a walkable road');
       }
       for (const connector of privateStart.paths) {
         const route = generateRoute(
@@ -71,7 +71,7 @@ export class OsmRouteGenerator implements RouteGenerator {
     }
 
     if (!publicStart || publicStart.distance > MAX_START_SNAP_METERS) {
-      throw new RouteNotFoundError('No runnable way found near the start point');
+      throw new RouteNotFoundError('No walkable road found near the starting location');
     }
     let nodeId: number;
     let graph: RouteGraph;

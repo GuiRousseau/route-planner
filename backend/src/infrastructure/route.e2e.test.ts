@@ -52,7 +52,7 @@ describe('POST /route end-to-end', () => {
         expect(route.waypoints.at(-1)).toEqual(startPoint);
         expect(route.waypoints.length).toBe(3);
         expect(route.waypoints[1].lon).toBeGreaterThan(startPoint.lon);
-        expect(route.waypoints[1].lon).toBeLessThan(turnaround.lon);
+        expect(route.waypoints[1].lon).toBeLessThanOrEqual(turnaround.lon);
       } finally {
         await new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));

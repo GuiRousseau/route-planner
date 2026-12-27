@@ -6,6 +6,7 @@ import {
   Box,
   Alert,
   CircularProgress,
+  Snackbar,
   Stack,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -78,7 +79,17 @@ export function HomePage() {
       });
 
       if (!response.ok) {
-        throw new Error(`API error: ${response.statusText}`);
+        let description = 'Failed to generate route';
+        try {
+          const body: unknown = await response.json();
+          if (body && typeof body === 'object' && 'error' in body &&
+              typeof body.error === 'string' && body.error.trim()) {
+            description = body.error;
+          }
+        } catch {
+          // The server or proxy may return an empty or non-JSON error response.
+        }
+        throw new Error(`Error ${response.status}: ${description}`);
       }
 
       const result = await response.json();
@@ -137,11 +148,17 @@ export function HomePage() {
           />
         )}
 
-        {routeError && (
-          <Alert severity="error" sx={{ mt: 2 }} data-testid="route-error-message">
+        <Snackbar
+          open={routeError !== null}
+          autoHideDuration={10000}
+          onClose={(_, reason) => {
+            if (reason !== 'clickaway') setRouteError(null);
+          }}
+        >
+          <Alert severity="error" onClose={() => setRouteError(null)} data-testid="route-error-message">
             {routeError}
           </Alert>
-        )}
+        </Snackbar>
         <Box component="footer" sx={{ mt: 3, typography: 'caption' }}>
           Map data ©{' '}
           <a href="https://www.openstreetmap.org/copyright">

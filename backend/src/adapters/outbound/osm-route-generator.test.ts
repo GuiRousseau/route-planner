@@ -86,7 +86,7 @@ describe('OsmRouteGenerator', () => {
       tags: { highway: 'residential', access: 'private' },
     };
     const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
-    await expect(generator.execute({ lat: 0.015, lon: 0 })).rejects.toThrow('Private start road is not connected');
+    await expect(generator.execute({ lat: 0.015, lon: 0 })).rejects.toThrow('The private road at the starting location is not connected to a walkable road');
   });
 
   it('builds a round trip of about 5 km that starts and ends at the same node', async () => {
