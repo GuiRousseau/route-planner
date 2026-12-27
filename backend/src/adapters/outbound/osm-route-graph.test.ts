@@ -6,6 +6,7 @@ import {
   oneWayFootDirection,
   pathTo,
   shortestPaths,
+  withSplitRouteGraphAtPoint,
   type RouteGraph,
 } from './osm-route-graph.ts';
 
@@ -82,5 +83,23 @@ describe('OSM route graph', () => {
     expect(pathTo(paths, 2)).toEqual([1, 3, 2]);
     expect(paths.distances.has(4)).toBe(false);
     expect(paths.distances.has(5)).toBe(false);
+  });
+
+  it('temporarily splits a road and restores it, even when routing fails', () => {
+    const graph = buildRouteGraph({
+      sourceTimestamp: '', importedAt: '', bounds: { south: -1, west: -1, north: 1, east: 1 },
+      ways: [{
+        id: 1, nodes: [1, 2], geometry: [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.02 }],
+        tags: { highway: 'residential' },
+      }],
+    });
+    const originalEdges = [...graph.edges].map(([id, edges]) => [id, [...edges]]);
+    expect(() => withSplitRouteGraphAtPoint(graph, 1, 2, -1, { lat: 0, lon: 0.01 }, () => {
+      expect(pathTo(shortestPaths(graph, 1), 2)).toEqual([1, -1, 2]);
+      expect(pathTo(shortestPaths(graph, 2), 1)).toEqual([2, -1, 1]);
+      throw new Error('test failure');
+    })).toThrow('test failure');
+    expect(graph.nodes.has(-1)).toBe(false);
+    expect([...graph.edges]).toEqual(originalEdges);
   });
 });

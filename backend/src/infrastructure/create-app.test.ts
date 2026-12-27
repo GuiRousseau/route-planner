@@ -22,6 +22,7 @@ describe('createApp', () => {
           tags: { highway: 'residential' },
         },
       ],
+      nodeTags: {},
     };
     const repository: OsmNetworkRepository = {
       save: async () => {},
@@ -67,6 +68,13 @@ describe('createApp', () => {
       save: async () => {},
       load: async () => { throw new Error('Invalid snapshot'); },
     })).rejects.toThrow('Invalid snapshot');
+  });
+
+  it('refuses to start with a legacy network missing node access data', async () => {
+    const snapshot = gridSnapshot();
+    delete snapshot.nodeTags;
+    await expect(createApp({ save: async () => {}, load: async () => snapshot }))
+      .rejects.toThrow('OSM network lacks node access data');
   });
 
   it('refuses to start when the network has no usable edges', async () => {

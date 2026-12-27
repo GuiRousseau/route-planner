@@ -12,6 +12,8 @@ interface RouteResultCardProps {
 
 export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResultCardProps) {
   const mapElement = useRef<HTMLDivElement>(null);
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Route Planner" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Planned route</name><trkseg>${route.waypoints.map(({ lat, lon }) => `<trkpt lat="${lat}" lon="${lon}"></trkpt>`).join('')}</trkseg></trk></gpx>`;
 
   useEffect(() => {
     if (!mapElement.current) return;
@@ -21,7 +23,12 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     }).addTo(routeMap);
-    const coordinates: LatLngTuple[] = route.waypoints.map(({ lat, lon }) => [lat, lon]);
+    const coordinates: LatLngTuple[] = [];
+    for (const { lat, lon } of route.waypoints) {
+      const previous = coordinates[coordinates.length - 1]?.[1];
+      const unwrapped = previous === undefined ? lon : lon + 360 * Math.round((previous - lon) / 360);
+      coordinates.push([lat, unwrapped]);
+    }
     const routeLine = polyline(coordinates, { color: '#1976d2', weight: 5 }).addTo(routeMap);
     routeMap.fitBounds(routeLine.getBounds(), { padding: [20, 20], maxZoom: 17 });
 
@@ -40,6 +47,19 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
           Distance: {(route.distanceMeters / 1000).toFixed(2)} km
         </Typography>
         <div ref={mapElement} className="route-map" role="region" aria-label="Planned route map" />
+        <details>
+          <summary>Route coordinates</summary>
+          <ol aria-label="Route coordinates">
+            {route.waypoints.map(({ lat, lon }, index) => (
+              <li key={index}>Latitude {lat}, longitude {lon}</li>
+            ))}
+          </ol>
+        </details>
+        <Typography>
+          <a href={`data:application/gpx+xml;charset=utf-8,${encodeURIComponent(gpx)}`} download="route.gpx">
+            Download route as GPX for a navigation app
+          </a>
+        </Typography>
         <Button
           fullWidth
           variant="contained"
