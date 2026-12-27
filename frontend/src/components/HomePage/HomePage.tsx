@@ -10,8 +10,9 @@ import {
   Stack,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import type { RouteRequest } from '../../../../lib/route-dto';
+import type { RouteRequest, RouteResponse } from '../../../../lib/route-dto';
 import { LocationResultCard } from './LocationResultCard';
+import { RouteResultCard } from './RouteResultCard';
 
 interface Location {
   lat: number;
@@ -19,9 +20,29 @@ interface Location {
   display_name: string;
 }
 
+async function routeErrorMessage(response: Response): Promise<string> {
+  let description = response.statusText || 'Unable to generate a route. Please try again.';
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === 'object' &&
+      body !== null &&
+      'error' in body &&
+      typeof body.error === 'string' &&
+      body.error.trim()
+    ) {
+      description = body.error.trim();
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return `Error ${response.status}: ${description}`;
+}
+
 export function HomePage() {
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState<Location | null>(null);
+  const [route, setRoute] = useState<RouteResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [generatingRoute, setGeneratingRoute] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +50,11 @@ export function HomePage() {
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!address.trim()) return;
+    if (!address.trim() || generatingRoute) return;
 
     setLoading(true);
+    setRoute(null);
+    setLocation(null);
     setError(null);
     setRouteError(null);
     try {
@@ -58,7 +81,7 @@ export function HomePage() {
   };
 
   const handleGenerateRoute = async () => {
-    if (!location) return;
+    if (!location || loading || generatingRoute) return;
 
     setGeneratingRoute(true);
     setRouteError(null);
@@ -79,21 +102,26 @@ export function HomePage() {
       });
 
       if (!response.ok) {
-        let description = 'Failed to generate route';
-        try {
-          const body: unknown = await response.json();
-          if (body && typeof body === 'object' && 'error' in body &&
-              typeof body.error === 'string' && body.error.trim()) {
-            description = body.error;
-          }
-        } catch {
-          // The server or proxy may return an empty or non-JSON error response.
-        }
-        throw new Error(`Error ${response.status}: ${description}`);
+        throw new Error(await routeErrorMessage(response));
       }
 
-      const result = await response.json();
-      console.log('Route generated:', result);
+      const result: RouteResponse = await response.json();
+      if (
+        !Number.isFinite(result.distanceMeters) ||
+        !Array.isArray(result.waypoints) ||
+        result.waypoints.length < 2 ||
+        !result.waypoints.every(
+          (point) =>
+            point &&
+            Number.isFinite(point.lat) &&
+            Number.isFinite(point.lon) &&
+            Math.abs(point.lat) <= 90 &&
+            Math.abs(point.lon) <= 180
+        )
+      ) {
+        throw new Error('Invalid route returned by the server');
+      }
+      setRoute(result);
     } catch (err) {
       setRouteError(err instanceof Error ? err.message : 'Failed to generate route');
     } finally {
@@ -115,7 +143,7 @@ export function HomePage() {
               placeholder="Enter address or location..."
               data-testid="address-input"
               variant="outlined"
-              disabled={loading}
+              disabled={loading || generatingRoute}
             />
             <Button
               fullWidth
@@ -123,7 +151,7 @@ export function HomePage() {
               variant="contained"
               color="primary"
               size="large"
-              disabled={loading}
+              disabled={loading || generatingRoute}
               data-testid="search-button"
               startIcon={loading ? <CircularProgress size={20} /> : <SearchIcon />}
             >
@@ -138,7 +166,13 @@ export function HomePage() {
           </Alert>
         )}
 
-        {location && (
+        {route ? (
+          <RouteResultCard
+            route={route}
+            onRegenerateRoute={handleGenerateRoute}
+            loading={generatingRoute}
+          />
+        ) : location && (
           <LocationResultCard
             lat={location.lat}
             lon={location.lon}
@@ -151,11 +185,16 @@ export function HomePage() {
         <Snackbar
           open={routeError !== null}
           autoHideDuration={10000}
-          onClose={(_, reason) => {
+          disableWindowBlurListener
+          onClose={(_event, reason) => {
             if (reason !== 'clickaway') setRouteError(null);
           }}
         >
-          <Alert severity="error" onClose={() => setRouteError(null)} data-testid="route-error-message">
+          <Alert
+            severity="error"
+            data-testid="route-error-message"
+            onClose={() => setRouteError(null)}
+          >
             {routeError}
           </Alert>
         </Snackbar>

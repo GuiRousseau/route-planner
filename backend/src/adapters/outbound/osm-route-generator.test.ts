@@ -9,7 +9,7 @@ import type { OsmNetworkSnapshot } from '../../domain/osm/osm-network.ts';
 
 const repositoryOf = (snapshot: OsmNetworkSnapshot | null) => ({
   save: async () => {},
-  load: async () => snapshot,
+  load: async () => snapshot && { ...snapshot, nodeTags: snapshot.nodeTags ?? {} },
 });
 const start = { lat: 46.8, lon: -71.2 };
 
@@ -111,7 +111,7 @@ describe('OsmRouteGenerator', () => {
         tags: { highway: 'residential' },
       }],
     };
-    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot));
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
     const route = await generator.execute({ lat: 0.001, lon: 0.0225 });
     const snappedPoint = { lat: 0, lon: 0.0225 };
 
@@ -121,6 +121,7 @@ describe('OsmRouteGenerator', () => {
     expect(route.waypoints.at(-1)?.lon).toBeCloseTo(snappedPoint.lon, 8);
     expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
     expect(route.distanceMeters).toBeLessThanOrEqual(5500);
+    expect(await generator.execute({ lat: 0.001, lon: 0.0225 })).toEqual(route);
   });
 
   it('places a turnaround inside a long OSM segment when no stored node is close enough', async () => {
@@ -356,13 +357,22 @@ describe('OsmRouteGenerator', () => {
 
   it('fails when the start point is far from any way', async () => {
     const generator = await OsmRouteGenerator.create(repositoryOf(gridSnapshot()));
-    await expect(generator.execute({ lat: 10, lon: 10 })).rejects.toBeInstanceOf(RouteNotFoundError);
+    await expect(generator.execute({ lat: 10, lon: 10 })).rejects.toThrow(
+      'No walkable road found near the starting location'
+    );
   });
 
   it('fails when no OSM network was imported', async () => {
     await expect(OsmRouteGenerator.create(repositoryOf(null))).rejects.toBeInstanceOf(
       RouteNetworkNotAvailableError
     );
+  });
+
+  it('rejects legacy snapshots without node access data', async () => {
+    const snapshot = gridSnapshot();
+    delete snapshot.nodeTags;
+    await expect(OsmRouteGenerator.create({ save: async () => {}, load: async () => snapshot }))
+      .rejects.toThrow('OSM network lacks node access data');
   });
 
   it('loads the network only during initialization and reuses the graph', async () => {

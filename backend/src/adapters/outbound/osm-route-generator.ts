@@ -12,7 +12,7 @@ import {
   pathLength,
   pathTo,
   shortestPaths,
-  splitRouteGraphAtPoint,
+  withSplitRouteGraphAtPoint,
   type RouteGraph,
 } from './osm-route-graph.ts';
 import type { OsmNetworkRepository } from '../../application/ports/outbound/osm-network-repository.ts';
@@ -38,6 +38,11 @@ export class OsmRouteGenerator implements RouteGenerator {
   ): Promise<OsmRouteGenerator> {
     const snapshot = await repository.load();
     if (!snapshot) throw new RouteNetworkNotAvailableError('OSM network has not been imported yet');
+    if (snapshot.nodeTags === undefined) {
+      throw new RouteNetworkNotAvailableError(
+        'OSM network lacks node access data. Run bun run import:osm from the backend directory to refresh it.'
+      );
+    }
     return new OsmRouteGenerator(
       random,
       buildUsableGraph(snapshot),
@@ -55,7 +60,7 @@ export class OsmRouteGenerator implements RouteGenerator {
 
     if (privateStart && (!publicStart || privateStart.distance < publicStart.distance)) {
       if (privateStart.paths.length === 0) {
-        throw new RouteNotFoundError('The private road at the starting location is not connected to a walkable road');
+        throw new RouteNotFoundError('The private road at the starting location is not connected to a walkable road. Try another location.');
       }
       for (const connector of privateStart.paths) {
         const route = generateRoute(
@@ -67,33 +72,30 @@ export class OsmRouteGenerator implements RouteGenerator {
         );
         if (route) return route;
       }
-      throw new RouteNotFoundError('Could not generate a route within the target distance');
+      throw new RouteNotFoundError('A route of the requested distance could not be found from this location. Try another location.');
     }
 
     if (!publicStart || publicStart.distance > MAX_START_SNAP_METERS) {
-      throw new RouteNotFoundError('No walkable road found near the starting location');
+      throw new RouteNotFoundError('No walkable road found near the starting location. Try another location.');
     }
-    let nodeId: number;
-    let graph: RouteGraph;
+    let route: GeneratedRoute | null;
     if (publicStart.fraction < 1e-9) {
-      nodeId = publicStart.from;
-      graph = this.graph;
+      route = generateRoute(this.graph, publicStart.from, [], targetDistanceMeters, this.random);
     } else if (publicStart.fraction > 1 - 1e-9) {
-      nodeId = publicStart.to;
-      graph = this.graph;
+      route = generateRoute(this.graph, publicStart.to, [], targetDistanceMeters, this.random);
     } else {
-      nodeId = -1;
+      let nodeId = -1;
       while (this.graph.nodes.has(nodeId)) nodeId--;
-      graph = splitRouteGraphAtPoint(
+      route = withSplitRouteGraphAtPoint(
         this.graph,
         publicStart.from,
         publicStart.to,
         nodeId,
-        publicStart.point
+        publicStart.point,
+        () => generateRoute(this.graph, nodeId, [], targetDistanceMeters, this.random)
       );
     }
-    const route = generateRoute(graph, nodeId, [], targetDistanceMeters, this.random);
-    if (!route) throw new RouteNotFoundError('Could not generate a route within the target distance');
+    if (!route) throw new RouteNotFoundError('A route of the requested distance could not be found from this location. Try another location.');
     return route;
   }
 }
@@ -117,13 +119,13 @@ function generateRoute(
 
   const outbound = shortestPaths(graph, start, undefined, maxOutbound);
   const candidates: Array<{
-    graph: RouteGraph;
     path: number[];
     distance: number;
+    split?: { from: number; to: number; id: number; point: RouteCoordinate };
   }> = [];
   for (const [id, distance] of outbound.distances) {
     if (id !== start && distance <= maxOutbound) {
-      candidates.push({ graph, path: pathTo(outbound, id), distance });
+      candidates.push({ path: pathTo(outbound, id), distance });
     }
   }
 
@@ -144,14 +146,11 @@ function generateRoute(
         lat: startPoint.lat + (endPoint.lat - startPoint.lat) * fraction,
         lon: ((startPoint.lon + longitudeDelta * fraction + 540) % 360) - 180,
       };
-      const candidateGraph = splitRouteGraphAtPoint(graph, from, edge.to, virtualId, point);
       candidates.push({
-        graph: candidateGraph,
         path: [...pathTo(outbound, from), virtualId],
-        distance: pathLength(candidateGraph, [...pathTo(outbound, from), virtualId]),
+        distance: fromDistance + haversineMeters(startPoint, point),
+        split: { from, to: edge.to, id: virtualId, point },
       });
-      virtualId--;
-      while (graph.nodes.has(virtualId)) virtualId--;
     }
   }
 
@@ -159,64 +158,73 @@ function generateRoute(
     (candidate) => Math.abs(candidate.distance - half) <= Math.max(1, half * DISTANCE_TOLERANCE)
   );
   const ordered = [...inBand];
+  const inBandSet = new Set(inBand);
   if (ordered.length > 1) {
     const first = Math.min(ordered.length - 1, Math.floor(random() * ordered.length));
     ordered.push(...ordered.splice(0, first));
   }
   ordered.push(
     ...candidates
-      .filter((candidate) => !inBand.includes(candidate))
+      .filter((candidate) => !inBandSet.has(candidate))
       .sort((a, b) => Math.abs(a.distance - half) - Math.abs(b.distance - half))
   );
 
   for (const candidate of ordered) {
-    const outboundDistance = candidate.distance;
-    const remaining = maxDistance - 2 * accessDistance - outboundDistance;
-    if (remaining < 0) continue;
-    const outboundEdges = new Set<string>();
-    for (let i = 1; i < candidate.path.length; i++) {
-      outboundEdges.add(`${candidate.path[i - 1]}-${candidate.path[i]}`);
-      outboundEdges.add(`${candidate.path[i]}-${candidate.path[i - 1]}`);
-    }
-    const weightedReturn = shortestPaths(
-      candidate.graph,
-      candidate.path.at(-1)!,
-      (edge) =>
-        outboundEdges.has(`${edge.from}-${edge.to}`)
-          ? edge.length * REUSE_PENALTY
-          : edge.length,
-      remaining * REUSE_PENALTY,
-      start
-    );
-    let returnPath = weightedReturn.distances.has(start) ? pathTo(weightedReturn, start) : null;
-    if (returnPath && pathLength(candidate.graph, returnPath) > remaining) returnPath = null;
-    if (!returnPath) {
-      const shortestReturn = shortestPaths(
-        candidate.graph,
+    const tryCandidate = (): GeneratedRoute | null => {
+      const remaining = maxDistance - 2 * accessDistance - candidate.distance;
+      if (remaining < 0) return null;
+      const outboundEdges = new Set<string>();
+      for (let i = 1; i < candidate.path.length; i++) {
+        outboundEdges.add(`${candidate.path[i - 1]}-${candidate.path[i]}`);
+        outboundEdges.add(`${candidate.path[i]}-${candidate.path[i - 1]}`);
+      }
+      const weightedReturn = shortestPaths(
+        graph,
         candidate.path.at(-1)!,
-        undefined,
-        remaining,
+        (edge) =>
+          outboundEdges.has(`${edge.from}-${edge.to}`)
+            ? edge.length * REUSE_PENALTY
+            : edge.length,
+        remaining * REUSE_PENALTY,
         start
       );
-      if (shortestReturn.distances.has(start)) returnPath = pathTo(shortestReturn, start);
-    }
-    if (!returnPath) continue;
+      let returnPath = weightedReturn.distances.has(start) ? pathTo(weightedReturn, start) : null;
+      if (returnPath && pathLength(graph, returnPath) > remaining) returnPath = null;
+      if (!returnPath) {
+        const shortestReturn = shortestPaths(
+          graph,
+          candidate.path.at(-1)!,
+          undefined,
+          remaining,
+          start
+        );
+        if (shortestReturn.distances.has(start)) returnPath = pathTo(shortestReturn, start);
+      }
+      if (!returnPath) return null;
 
-    const fullPath = [...candidate.path, ...returnPath.slice(1)];
-    const distance = pathLength(candidate.graph, fullPath) + 2 * accessDistance;
-    if (distance < minDistance || distance > maxDistance) continue;
+      const fullPath = [...candidate.path, ...returnPath.slice(1)];
+      const distance = pathLength(graph, fullPath) + 2 * accessDistance;
+      if (distance < minDistance || distance > maxDistance) return null;
 
-    return {
-      distanceMeters: Math.round(distance),
-      targetDistanceMeters,
-      waypoints: connector.length > 0
-        ? [
-            ...connector.slice(0, -1),
-            ...fullPath.map((id) => candidate.graph.nodes.get(id)!),
-            ...connector.slice(0, -1).reverse(),
-          ]
-        : fullPath.map((id) => candidate.graph.nodes.get(id)!),
+      return {
+        distanceMeters: Math.round(distance),
+        targetDistanceMeters,
+        waypoints: connector.length > 0
+          ? [
+              ...connector.slice(0, -1),
+              ...fullPath.map((id) => graph.nodes.get(id)!),
+              ...connector.slice(0, -1).reverse(),
+            ]
+          : fullPath.map((id) => graph.nodes.get(id)!),
+      };
     };
+    const route = candidate.split
+      ? withSplitRouteGraphAtPoint(
+          graph, candidate.split.from, candidate.split.to, candidate.split.id,
+          candidate.split.point, tryCandidate
+        )
+      : tryCandidate();
+    if (route) return route;
   }
   return null;
 }

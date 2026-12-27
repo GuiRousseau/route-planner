@@ -22,6 +22,7 @@ describe('POST /route end-to-end', () => {
         geometry: [startPoint, turnaround],
         tags: { highway: 'residential' },
       }],
+      nodeTags: {},
     };
 
     try {

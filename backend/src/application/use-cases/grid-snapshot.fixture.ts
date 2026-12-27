@@ -36,5 +36,6 @@ export function gridSnapshot(size = 35): OsmNetworkSnapshot {
     importedAt: '2026-10-31T12:00:00Z',
     bounds: { south: 46.7, west: -71.3, north: 46.9, east: -71.1 },
     ways,
+    nodeTags: {},
   };
 }

@@ -136,37 +136,47 @@ export function nearestRoadSegment(
   return best;
 }
 
-export function splitRouteGraphAtPoint(
+export function withSplitRouteGraphAtPoint<T>(
   source: RouteGraph,
   from: number,
   to: number,
   id: number,
-  point: OsmCoordinate
-): RouteGraph {
-  const graph: RouteGraph = {
-    nodes: new Map(source.nodes),
-    edges: new Map([...source.edges].map(([node, edges]) => [node, edges.map((edge) => ({ ...edge }))])),
-  };
-  graph.nodes.set(id, point);
-  graph.edges.set(id, []);
+  point: OsmCoordinate,
+  run: () => T
+): T {
+  if (source.nodes.has(id) || source.edges.has(id)) throw new Error('Split node already exists');
+  const originalFrom = source.edges.get(from);
+  const originalTo = source.edges.get(to);
+  source.nodes.set(id, point);
+  source.edges.set(id, []);
 
   const splitDirection = (edgeFrom: number, edgeTo: number) => {
-    const edges = graph.edges.get(edgeFrom) ?? [];
+    const edges = source.edges.get(edgeFrom) ?? [];
     const matches = edges.filter((edge) => edge.to === edgeTo);
     if (matches.length === 0) return;
-    graph.edges.set(edgeFrom, edges.filter((edge) => edge.to !== edgeTo));
-    const start = graph.nodes.get(edgeFrom)!;
-    const end = graph.nodes.get(edgeTo)!;
+    source.edges.set(edgeFrom, edges.filter((edge) => edge.to !== edgeTo));
+    const start = source.nodes.get(edgeFrom)!;
+    const end = source.nodes.get(edgeTo)!;
     const firstLength = haversineMeters(start, point);
     const secondLength = haversineMeters(point, end);
     for (const _edge of matches) {
-      graph.edges.get(edgeFrom)!.push({ from: edgeFrom, to: id, length: firstLength });
-      graph.edges.get(id)!.push({ from: id, to: edgeTo, length: secondLength });
+      source.edges.get(edgeFrom)!.push({ from: edgeFrom, to: id, length: firstLength });
+      source.edges.get(id)!.push({ from: id, to: edgeTo, length: secondLength });
     }
   };
-  splitDirection(from, to);
-  splitDirection(to, from);
-  return graph;
+  try {
+    splitDirection(from, to);
+    splitDirection(to, from);
+    // Keep this synchronous while the shared graph is temporarily modified.
+    return run();
+  } finally {
+    if (originalFrom) source.edges.set(from, originalFrom);
+    else source.edges.delete(from);
+    if (originalTo) source.edges.set(to, originalTo);
+    else source.edges.delete(to);
+    source.edges.delete(id);
+    source.nodes.delete(id);
+  }
 }
 
 export function shortestPaths(
