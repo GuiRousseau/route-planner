@@ -52,7 +52,10 @@ it('provides the route coordinates and downloads a backend GPX file', async () =
   } as Response));
   const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-  fireEvent.click(screen.getByRole('button', { name: /download route as gpx/i }));
+  const downloadButton = screen.getByRole('button', { name: 'Download route' });
+  expect(downloadButton.parentElement).toBe(screen.getByRole('heading', { name: 'Planned Route' }).parentElement);
+  fireEvent.click(downloadButton);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Download GPX' }));
 
   await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith('blob:route'));
   expect(fetch).toHaveBeenCalledWith('/api/download/gpx', {

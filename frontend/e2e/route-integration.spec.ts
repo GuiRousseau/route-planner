@@ -40,9 +40,17 @@ test('generates a real route through the Vite proxy', async ({ page }) => {
   expect(route.waypoints.length).toBeGreaterThan(2);
   await expect(page.getByRole('region', { name: 'Planned route map' })).toBeVisible();
   await expect(page.getByText(`Distance: ${(route.distanceMeters / 1000).toFixed(2)} km`)).toBeVisible();
+  const heading = await page.getByRole('heading', { name: 'Planned Route' }).boundingBox();
+  const downloadButton = await page.getByRole('button', { name: 'Download route' }).boundingBox();
+  expect(heading).not.toBeNull();
+  expect(downloadButton).not.toBeNull();
+  expect(downloadButton!.x).toBeGreaterThan(heading!.x + heading!.width);
+  expect(downloadButton!.y).toBeLessThan(heading!.y + heading!.height);
+  expect(downloadButton!.y + downloadButton!.height).toBeGreaterThan(heading!.y);
+  await page.getByRole('button', { name: 'Download route' }).click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('link', { name: /download route as gpx/i }).click(),
+    page.getByRole('menuitem', { name: 'Download GPX' }).click(),
   ]);
   const path = await download.path();
   if (!path) throw new Error('GPX download was not saved');

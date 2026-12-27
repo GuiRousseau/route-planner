@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Card, CardContent, CircularProgress, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, CircularProgress, IconButton, Menu, MenuItem, Typography } from '@mui/material';
+import DownloadIcon from '@mui/icons-material/Download';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { map, polyline, tileLayer, type LatLngTuple } from 'leaflet';
 import type { RouteResponse } from '../../../../lib/route-dto';
@@ -13,6 +14,7 @@ interface RouteResultCardProps {
 export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResultCardProps) {
   const mapElement = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
+  const [downloadMenuAnchor, setDownloadMenuAnchor] = useState<HTMLElement | null>(null);
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -63,9 +65,33 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
   return (
     <Card sx={{ mt: 4 }} data-testid="route-result">
       <CardContent>
-        <Typography variant="h5" component="h2" gutterBottom>
-          Planned Route
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+          <Typography variant="h5" component="h2">
+            Planned Route
+          </Typography>
+          <IconButton
+            aria-label="Download route"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(downloadMenuAnchor)}
+            title="Download route"
+            disabled={loading || downloading}
+            onClick={(event) => setDownloadMenuAnchor(event.currentTarget)}
+          >
+            {downloading ? <CircularProgress size={20} /> : <DownloadIcon />}
+          </IconButton>
+          <Menu
+            anchorEl={downloadMenuAnchor}
+            open={Boolean(downloadMenuAnchor)}
+            onClose={() => setDownloadMenuAnchor(null)}
+          >
+            <MenuItem onClick={() => {
+              setDownloadMenuAnchor(null);
+              void handleDownload();
+            }}>
+              Download GPX
+            </MenuItem>
+          </Menu>
+        </Box>
         <Typography gutterBottom>
           Distance: {(route.distanceMeters / 1000).toFixed(2)} km
         </Typography>
@@ -78,15 +104,6 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
             ))}
           </ol>
         </details>
-        <Button
-          variant="outlined"
-          disabled={loading || downloading}
-          startIcon={downloading ? <CircularProgress size={20} /> : undefined}
-          sx={{ mt: 1 }}
-          onClick={handleDownload}
-        >
-          {downloading ? 'Downloading GPX...' : 'Download route as GPX for a navigation app'}
-        </Button>
         <Button
           fullWidth
           variant="contained"
