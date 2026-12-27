@@ -15,6 +15,7 @@ const snapshot = {
   importedAt: '2026-10-31T12:00:00Z',
   bounds,
   ways: [],
+  nodeTags: {},
 };
 
 describe('EnsureOsmNetwork', () => {
@@ -53,5 +54,29 @@ describe('EnsureOsmNetwork', () => {
       new EnsureOsmNetwork(dataSource, repository).execute(bounds)
     ).resolves.toEqual({ snapshot, imported: false });
     expect(fetchCalled).toBe(false);
+  });
+
+  it('refreshes legacy snapshots that do not contain node access tags', async () => {
+    const legacySnapshot = {
+      sourceTimestamp: snapshot.sourceTimestamp,
+      importedAt: snapshot.importedAt,
+      bounds,
+      ways: [],
+    };
+    let savedSnapshot;
+    const dataSource: OsmDataSource = {
+      fetchNetworkWays: async () => snapshot,
+    };
+    const repository: OsmNetworkRepository = {
+      save: async (network) => {
+        savedSnapshot = network;
+      },
+      load: async () => legacySnapshot,
+    };
+
+    await expect(
+      new EnsureOsmNetwork(dataSource, repository).execute(bounds)
+    ).resolves.toEqual({ snapshot, imported: true });
+    expect(savedSnapshot).toEqual(snapshot);
   });
 });

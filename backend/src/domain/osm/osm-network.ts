@@ -22,6 +22,7 @@ export interface OsmNetworkSnapshot {
   importedAt: string;
   bounds: OsmBounds;
   ways: OsmHighwayWay[];
+  nodeTags?: Record<number, Record<string, string>>;
 }
 
 export function isOsmNetworkSnapshot(value: unknown): value is OsmNetworkSnapshot {
@@ -33,7 +34,19 @@ export function isOsmNetworkSnapshot(value: unknown): value is OsmNetworkSnapsho
     typeof snapshot.importedAt === 'string' &&
     isOsmBounds(snapshot.bounds) &&
     Array.isArray(snapshot.ways) &&
-    snapshot.ways.every(isOsmHighwayWay)
+    snapshot.ways.every(isOsmHighwayWay) &&
+    (snapshot.nodeTags === undefined || isOsmNodeTags(snapshot.nodeTags))
+  );
+}
+
+function isOsmNodeTags(value: unknown): value is Record<number, Record<string, string>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  return Object.values(value).every(
+    (tags) =>
+      typeof tags === 'object' &&
+      tags !== null &&
+      !Array.isArray(tags) &&
+      Object.values(tags).every((tag) => typeof tag === 'string')
   );
 }
 

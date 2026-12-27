@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HomePage } from './HomePage';
 
@@ -8,6 +8,7 @@ describe('HomePage', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.resetAllMocks();
   });
 
@@ -135,7 +136,7 @@ describe('HomePage', () => {
     });
   });
 
-  it('displays error when route generation fails', async () => {
+  it('shows the backend route error and status in a toast for 10 seconds', async () => {
     const mockLocationResponse = [
       {
         lat: '40.7128',
@@ -150,7 +151,8 @@ describe('HomePage', () => {
       })
       .mockResolvedValueOnce({
         ok: false,
-        statusText: 'Internal Server Error',
+        status: 422,
+        json: async () => ({ error: 'No walkable road found near the starting location' }),
       });
 
     const user = userEvent.setup();
@@ -165,12 +167,40 @@ describe('HomePage', () => {
       expect(screen.getByTestId('generate-route-button')).toBeInTheDocument();
     });
 
-    const generateButton = screen.getByTestId('generate-route-button');
-    fireEvent.click(generateButton);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('route-error-message')).toHaveTextContent('API error: Internal Server Error');
+    jest.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('generate-route-button'));
     });
+    expect(screen.getByTestId('route-error-message')).toHaveTextContent(
+      'Error 422: No walkable road found near the starting location'
+    );
+
+    act(() => jest.advanceTimersByTime(9999));
+    expect(screen.getByTestId('route-error-message')).toBeInTheDocument();
+    act(() => jest.advanceTimersByTime(1));
+    act(() => jest.advanceTimersByTime(1000));
+    expect(screen.queryByTestId('route-error-message')).not.toBeInTheDocument();
+  });
+
+  it('shows a useful fallback when the error response is not JSON', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.0060', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: async () => { throw new SyntaxError('Invalid JSON'); },
+      });
+
+    render(<HomePage />);
+    fireEvent.change(screen.getByLabelText('Address or location'), { target: { value: 'New York' } });
+    fireEvent.click(screen.getByTestId('search-button'));
+    fireEvent.click(await screen.findByTestId('generate-route-button'));
+
+    expect(await screen.findByTestId('route-error-message')).toHaveTextContent(
+      'Error 502: Failed to generate route'
+    );
   });
 
   it('displays error when location is not found', async () => {

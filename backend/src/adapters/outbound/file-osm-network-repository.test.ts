@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileOsmNetworkRepository } from './file-osm-network-repository.ts';
@@ -50,5 +50,18 @@ describe('FileOsmNetworkRepository', () => {
     await expect(
       new FileOsmNetworkRepository(join(directory, 'missing.json')).load()
     ).resolves.toBeNull();
+  });
+
+  it('rejects malformed or structurally invalid snapshots', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'route-planner-osm-'));
+    temporaryDirectories.push(directory);
+    const filePath = join(directory, 'network.json');
+    const repository = new FileOsmNetworkRepository(filePath);
+
+    await writeFile(filePath, '{invalid', 'utf8');
+    await expect(repository.load()).rejects.toThrow('Stored OSM network is not valid JSON');
+
+    await writeFile(filePath, JSON.stringify({ ways: [] }), 'utf8');
+    await expect(repository.load()).rejects.toThrow('Stored OSM network has an invalid shape');
   });
 });
