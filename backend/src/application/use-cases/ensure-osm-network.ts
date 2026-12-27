@@ -18,7 +18,7 @@ export class EnsureOsmNetwork {
 
   async execute(bounds: OsmBounds): Promise<EnsuredOsmNetwork> {
     const storedSnapshot = await this.repository.load();
-    if (storedSnapshot) {
+    if (storedSnapshot?.nodeTags !== undefined) {
       return { snapshot: storedSnapshot, imported: false };
     }
 

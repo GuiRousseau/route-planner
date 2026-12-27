@@ -1,17 +1,30 @@
 import type { OsmCoordinate, OsmHighwayWay } from '../../domain/osm/osm-network.ts';
-import { haversineMeters, isRunnableWay, type RouteGraph } from './osm-route-graph.ts';
+import {
+  haversineMeters,
+  isRunnableNode,
+  isRunnableWay,
+  oneWayFootDirection,
+  type RouteGraph,
+} from './osm-route-graph.ts';
 
 const MAX_PRIVATE_START_DISTANCE_METERS = 10;
 
+export interface PrivateStartConnector {
+  distance: number;
+  paths: Array<{ path: OsmCoordinate[]; node: number }>;
+}
+
 export function privateStartConnector(
   ways: OsmHighwayWay[],
+  nodeTags: Record<number, Record<string, string>> | undefined,
   graph: RouteGraph,
   start: OsmCoordinate
-): { path: OsmCoordinate[]; node: number } | null {
+): PrivateStartConnector | null {
   let match: { way: OsmHighwayWay; segment: number; point: OsmCoordinate; distance: number } | null = null;
   for (const way of ways) {
     const access = way.tags.foot ?? way.tags.access;
     if (access !== 'private' || !isRunnableWay({ ...way.tags, foot: 'yes', access: 'yes' })) continue;
+    if (oneWayFootDirection(way.tags) !== 0) continue;
     if (way.nodes.length !== way.geometry.length) continue;
     for (let i = 0; i + 1 < way.geometry.length; i++) {
       const point = closestPoint(start, way.geometry[i], way.geometry[i + 1]);
@@ -28,6 +41,7 @@ export function privateStartConnector(
   for (const direction of [-1, 1]) {
     const path = [point];
     for (let i = direction === -1 ? segment : segment + 1; i >= 0 && i < way.nodes.length; i += direction) {
+      if (!isRunnableNode(nodeTags?.[way.nodes[i]])) break;
       const coordinate = way.geometry[i];
       if (haversineMeters(path[path.length - 1], coordinate) > 0.001) path.push(coordinate);
       if (graph.edges.has(way.nodes[i])) {
@@ -36,10 +50,8 @@ export function privateStartConnector(
       }
     }
   }
-  if (paths.length === 0) return { path: [], node: 0 };
-  return paths.reduce((best, candidate) =>
-    distanceOf(candidate.path) < distanceOf(best.path) ? candidate : best
-  );
+  paths.sort((a, b) => distanceOf(a.path) - distanceOf(b.path));
+  return { distance: match.distance, paths };
 }
 
 function distanceOf(path: OsmCoordinate[]): number {

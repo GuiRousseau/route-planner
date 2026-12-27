@@ -100,23 +100,31 @@ describe('route endpoint', () => {
 
   it('maps route generation errors to their HTTP responses', async () => {
     const startPoint = { lat: 46.8, lon: -71.2 };
-    for (const { error, status, message } of [
-      { error: new RouteNetworkNotAvailableError('Network unavailable'), status: 404, message: 'Network unavailable' },
-      { error: new RouteNotFoundError('No route found'), status: 422, message: 'No route found' },
-      { error: new Error('Internal details'), status: 500, message: 'Failed to generate route' },
-    ]) {
-      const execute = mock(async (_start: RouteCoordinate): Promise<never> => {
-        throw error;
-      });
-
-      await withRouteServer({ execute }, async (url) => {
-        const response = await postRoute(url, JSON.stringify({ startPoint }));
-        expect(response.status).toBe(status);
-        expect(await response.json()).toEqual({ error: message });
-        expect(execute).toHaveBeenCalledTimes(1);
-        expect(execute).toHaveBeenCalledWith(startPoint);
-      });
+    const unexpectedError = new Error('Internal details');
+    const originalConsoleError = console.error;
+    const loggedErrors: unknown[][] = [];
+    console.error = (...args: unknown[]) => loggedErrors.push(args);
+    try {
+      for (const { error, status, message } of [
+        { error: new RouteNetworkNotAvailableError('Network unavailable'), status: 404, message: 'Network unavailable' },
+        { error: new RouteNotFoundError('No route found'), status: 422, message: 'No route found' },
+        { error: unexpectedError, status: 500, message: 'Failed to generate route' },
+      ]) {
+        const execute = mock(async (_start: RouteCoordinate): Promise<never> => {
+          throw error;
+        });
+        await withRouteServer({ execute }, async (url) => {
+          const response = await postRoute(url, JSON.stringify({ startPoint }));
+          expect(response.status).toBe(status);
+          expect(await response.json()).toEqual({ error: message });
+          expect(execute).toHaveBeenCalledTimes(1);
+          expect(execute).toHaveBeenCalledWith(startPoint);
+        });
+      }
+    } finally {
+      console.error = originalConsoleError;
     }
+    expect(loggedErrors).toEqual([['Failed to generate route:', unexpectedError]]);
   });
 });
 
