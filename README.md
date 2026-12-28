@@ -88,7 +88,7 @@ Public Overpass instances are shared services, so avoid frequent or large repeat
 { "startPoint": { "lat": 46.8139, "lon": -71.208 } }
 ```
 
-The server returns ordered route waypoints and the actual distance. It returns `422` when no route meets the distance constraint.
+The server returns ordered route waypoints and the actual distance, favoring less retracing while varying candidates between requests. Regeneration may return the same route. It returns `422` when no route meets the distance constraint.
 
 `POST /download/gpx` exports waypoints as a GPX attachment. Its request body is:
 

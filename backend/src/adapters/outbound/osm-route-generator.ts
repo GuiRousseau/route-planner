@@ -23,6 +23,12 @@ export const DEFAULT_TARGET_DISTANCE_METERS = 5000;
 const DISTANCE_TOLERANCE = 0.1;
 const MAX_START_SNAP_METERS = 500;
 const REUSE_PENALTY = 5;
+const MAX_VALID_CANDIDATES = 12;
+
+interface RouteCandidate {
+  route: GeneratedRoute;
+  score: number;
+}
 
 export class OsmRouteGenerator implements RouteGenerator {
   private constructor(
@@ -62,23 +68,25 @@ export class OsmRouteGenerator implements RouteGenerator {
       if (privateStart.paths.length === 0) {
         throw new RouteNotFoundError('The private road at the starting location is not connected to a walkable road. Try another location.');
       }
+      let best: RouteCandidate | null = null;
       for (const connector of privateStart.paths) {
-        const route = generateRoute(
+        const candidate = generateRoute(
           this.graph,
           connector.node,
           connector.path,
           targetDistanceMeters,
           this.random
         );
-        if (route) return route;
+        if (candidate && (!best || candidate.score < best.score)) best = candidate;
       }
+      if (best) return best.route;
       throw new RouteNotFoundError('A route of the requested distance could not be found from this location. Try another location.');
     }
 
     if (!publicStart || publicStart.distance > MAX_START_SNAP_METERS) {
       throw new RouteNotFoundError('No walkable road found near the starting location. Try another location.');
     }
-    let route: GeneratedRoute | null;
+    let route: RouteCandidate | null;
     if (publicStart.fraction < 1e-9) {
       route = generateRoute(this.graph, publicStart.from, [], targetDistanceMeters, this.random);
     } else if (publicStart.fraction > 1 - 1e-9) {
@@ -96,7 +104,7 @@ export class OsmRouteGenerator implements RouteGenerator {
       );
     }
     if (!route) throw new RouteNotFoundError('A route of the requested distance could not be found from this location. Try another location.');
-    return route;
+    return route.route;
   }
 }
 
@@ -106,7 +114,7 @@ function generateRoute(
   connector: RouteCoordinate[],
   targetDistanceMeters: number,
   random: () => number
-): GeneratedRoute | null {
+): RouteCandidate | null {
   const accessDistance = connector.slice(1).reduce(
     (sum, point, index) => sum + haversineMeters(connector[index], point),
     0
@@ -159,9 +167,9 @@ function generateRoute(
   );
   const ordered = [...inBand];
   const inBandSet = new Set(inBand);
-  if (ordered.length > 1) {
-    const first = Math.min(ordered.length - 1, Math.floor(random() * ordered.length));
-    ordered.push(...ordered.splice(0, first));
+  for (let i = ordered.length - 1; i > 0; i--) {
+    const index = Math.min(i, Math.floor(random() * (i + 1)));
+    [ordered[i], ordered[index]] = [ordered[index], ordered[i]];
   }
   ordered.push(
     ...candidates
@@ -169,8 +177,10 @@ function generateRoute(
       .sort((a, b) => Math.abs(a.distance - half) - Math.abs(b.distance - half))
   );
 
+  let best: RouteCandidate | null = null;
+  let validCandidates = 0;
   for (const candidate of ordered) {
-    const tryCandidate = (): GeneratedRoute | null => {
+    const tryCandidate = (): RouteCandidate | null => {
       const remaining = maxDistance - 2 * accessDistance - candidate.distance;
       if (remaining < 0) return null;
       const outboundEdges = new Set<string>();
@@ -206,16 +216,30 @@ function generateRoute(
       const distance = pathLength(graph, fullPath) + 2 * accessDistance;
       if (distance < minDistance || distance > maxDistance) return null;
 
+      const visited = new Set<string>();
+      let repeatedDistance = accessDistance;
+      for (let i = 1; i < fullPath.length; i++) {
+        const from = fullPath[i - 1];
+        const to = fullPath[i];
+        const key = from < to ? `${from},${to}` : `${to},${from}`;
+        if (visited.has(key)) {
+          repeatedDistance += haversineMeters(graph.nodes.get(from)!, graph.nodes.get(to)!);
+        }
+        visited.add(key);
+      }
       return {
-        distanceMeters: Math.round(distance),
-        targetDistanceMeters,
-        waypoints: connector.length > 0
-          ? [
-              ...connector.slice(0, -1),
-              ...fullPath.map((id) => graph.nodes.get(id)!),
-              ...connector.slice(0, -1).reverse(),
-            ]
-          : fullPath.map((id) => graph.nodes.get(id)!),
+        score: repeatedDistance + Math.abs(distance - targetDistanceMeters),
+        route: {
+          distanceMeters: Math.round(distance),
+          targetDistanceMeters,
+          waypoints: connector.length > 0
+            ? [
+                ...connector.slice(0, -1),
+                ...fullPath.map((id) => graph.nodes.get(id)!),
+                ...connector.slice(0, -1).reverse(),
+              ]
+            : fullPath.map((id) => graph.nodes.get(id)!),
+        },
       };
     };
     const route = candidate.split
@@ -224,9 +248,13 @@ function generateRoute(
           candidate.split.point, tryCandidate
         )
       : tryCandidate();
-    if (route) return route;
+    if (route) {
+      if (!best || route.score < best.score) best = route;
+      // shortcut: sample valid candidates to bound routing work; expand if route quality needs it.
+      if (++validCandidates >= MAX_VALID_CANDIDATES) break;
+    }
   }
-  return null;
+  return best;
 }
 
 function buildUsableGraph(snapshot: OsmNetworkSnapshot): RouteGraph {

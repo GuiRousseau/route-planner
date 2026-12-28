@@ -198,6 +198,48 @@ describe('OsmRouteGenerator', () => {
     expect(route.distanceMeters).toBeLessThanOrEqual(5500);
   });
 
+  it('prefers a loop over an earlier acceptable out-and-back', async () => {
+    const origin = { lat: 0, lon: 0 };
+    const deadEnd = { lat: 0, lon: -0.0225 };
+    const corners = [
+      origin,
+      { lat: 0.01125, lon: 0 },
+      { lat: 0.01125, lon: 0.01125 },
+      { lat: 0, lon: 0.01125 },
+      origin,
+    ];
+    const snapshot: OsmNetworkSnapshot = {
+      sourceTimestamp: '', importedAt: '',
+      bounds: { south: -1, west: -1, north: 1, east: 1 },
+      ways: [
+        { id: 1, nodes: [1, 2], geometry: [origin, deadEnd], tags: { highway: 'residential' } },
+        { id: 2, nodes: [1, 3, 4, 5, 1], geometry: corners, tags: { highway: 'residential' } },
+      ],
+    };
+    const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
+    const route = await generator.execute(origin);
+
+    expect(route.waypoints).not.toContainEqual(deadEnd);
+    expect(route.waypoints).toHaveLength(5);
+    expect(route.waypoints[0]).toEqual(route.waypoints.at(-1));
+    expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
+    expect(route.distanceMeters).toBeLessThanOrEqual(5500);
+  });
+
+  it('can select different routes for the same start', async () => {
+    const first = await OsmRouteGenerator.create(repositoryOf(gridSnapshot()), () => 0);
+    const second = await OsmRouteGenerator.create(repositoryOf(gridSnapshot()), () => 0.7);
+    const firstRoute = await first.execute(start);
+    const secondRoute = await second.execute(start);
+
+    expect(firstRoute.waypoints).not.toEqual(secondRoute.waypoints);
+    for (const route of [firstRoute, secondRoute]) {
+      expect(route.waypoints[0]).toEqual(route.waypoints.at(-1));
+      expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
+      expect(route.distanceMeters).toBeLessThanOrEqual(5500);
+    }
+  });
+
   it('retraces the outbound path when the preferred alternative exceeds the distance limit', async () => {
     const snapshot = loopSnapshot([
       { lat: 0.04, lon: 0 },
@@ -206,12 +248,11 @@ describe('OsmRouteGenerator', () => {
     const generator = await OsmRouteGenerator.create(repositoryOf(snapshot), () => 0);
     const route = await generator.execute({ lat: 0, lon: 0 });
 
-    expect(route.waypoints).toEqual([
-      { lat: 0, lon: 0 },
-      { lat: 0, lon: 0.0225 },
-      { lat: 0, lon: 0 },
-    ]);
-    expect(route.distanceMeters).toBe(5004);
+    expect(route.waypoints).toHaveLength(3);
+    expect(route.waypoints[0]).toEqual({ lat: 0, lon: 0 });
+    expect(route.waypoints[2]).toEqual(route.waypoints[0]);
+    expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
+    expect(route.distanceMeters).toBeLessThanOrEqual(5500);
   });
 
   it('prefers an alternative return path when it stays within the distance limit', async () => {
@@ -219,12 +260,10 @@ describe('OsmRouteGenerator', () => {
     const generator = await OsmRouteGenerator.create(repositoryOf(loopSnapshot([via])), () => 0);
     const route = await generator.execute({ lat: 0, lon: 0 });
 
-    expect(route.waypoints).toEqual([
-      { lat: 0, lon: 0 },
-      { lat: 0, lon: 0.0225 },
-      via,
-      { lat: 0, lon: 0 },
-    ]);
+    expect(route.waypoints[0]).toEqual({ lat: 0, lon: 0 });
+    expect(route.waypoints).toContainEqual({ lat: 0, lon: 0.0225 });
+    expect(route.waypoints).toContainEqual(via);
+    expect(route.waypoints.at(-1)).toEqual(route.waypoints[0]);
     expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
     expect(route.distanceMeters).toBeLessThanOrEqual(5500);
   });
