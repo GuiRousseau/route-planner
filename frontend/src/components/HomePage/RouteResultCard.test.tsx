@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { map, polyline, tileLayer } from 'leaflet';
 import { RouteResultCard } from './RouteResultCard';
 
@@ -28,7 +28,7 @@ it('keeps routes crossing the antimeridian local on the map', () => {
   expect(Math.abs(coordinates[2][1] - coordinates[1][1])).toBeLessThan(1);
 });
 
-it('provides the route coordinates and downloads a backend GPX file', async () => {
+it('downloads a backend GPX file without displaying route coordinates', async () => {
   const waypoints = [{ lat: 46.8, lon: -71.2 }, { lat: 46.81, lon: -71.21 }];
   render(<RouteResultCard
     route={{ distanceMeters: 5000, targetDistanceMeters: 5000, waypoints }}
@@ -36,10 +36,7 @@ it('provides the route coordinates and downloads a backend GPX file', async () =
     loading={false}
   />);
 
-  fireEvent.click(screen.getByText('Route coordinates'));
-  const list = screen.getByRole('list', { name: 'Route coordinates' });
-  expect(within(list).getAllByRole('listitem')).toHaveLength(2);
-  expect(list).toHaveTextContent('Latitude 46.8, longitude -71.2');
+  expect(screen.queryByText('Route coordinates')).not.toBeInTheDocument();
   const createObjectUrl = jest.fn(() => 'blob:route');
   const revokeObjectUrl = jest.fn();
   Object.defineProperty(URL, 'createObjectURL', { value: createObjectUrl, configurable: true });

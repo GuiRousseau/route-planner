@@ -96,14 +96,6 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
           Distance: {(route.distanceMeters / 1000).toFixed(2)} km
         </Typography>
         <div ref={mapElement} className="route-map" role="region" aria-label="Planned route map" />
-        <details>
-          <summary>Route coordinates</summary>
-          <ol aria-label="Route coordinates">
-            {route.waypoints.map(({ lat, lon }, index) => (
-              <li key={index}>Latitude {lat}, longitude {lon}</li>
-            ))}
-          </ol>
-        </details>
         <Button
           fullWidth
           variant="contained"
