@@ -18,6 +18,7 @@
 
     /* Linting */
     "strict": true,
+    "types": ["node", "bun-types"],
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true

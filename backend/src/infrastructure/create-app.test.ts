@@ -4,8 +4,37 @@ import type { Server } from 'node:http';
 import { createApp } from './create-app.ts';
 import { gridSnapshot } from '../application/use-cases/grid-snapshot.fixture.ts';
 import type { OsmNetworkRepository } from '../application/ports/outbound/osm-network-repository.ts';
+import { createAuthService } from './auth.ts';
 
 describe('createApp', () => {
+  it('serves account requests and resolves the authenticated owner over HTTP', async () => {
+    const auth = await createAuthService({
+      baseURL: 'http://localhost:5173',
+      secret: 'a-test-secret-with-at-least-32-characters',
+      databaseDirectory: ':memory:',
+    });
+    const instance = (await createApp({ save: async () => {}, load: async () => gridSnapshot() }, auth)).listen(0);
+    await new Promise<void>((resolve) => instance.once('listening', resolve));
+    const url = `http://127.0.0.1:${(instance.address() as AddressInfo).port}`;
+    try {
+      const registration = await fetch(`${url}/api/auth/password/sign-up/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:5173' },
+        body: JSON.stringify({ name: 'Runner', email: 'runner@example.com', password: 'strong-password-123' }),
+      });
+      expect(registration.status).toBe(200);
+      const cookie = registration.headers.get('set-cookie')!.split(';')[0];
+      const session = await fetch(`${url}/account/session`, { headers: { cookie } });
+      expect(session.status).toBe(200);
+      expect(session.headers.get('cache-control')).toBe('no-store');
+      expect(await session.json()).toMatchObject({ method: 'password', email: 'runner@example.com', userId: expect.stringMatching(/^password:/) });
+      const guest = await fetch(`${url}/account/session`);
+      expect(await guest.json()).toBeNull();
+    } finally {
+      await stopServer(instance);
+    }
+  });
+
   it('serves the locally stored OSM network for later route planning', async () => {
     const snapshot = {
       sourceTimestamp: '2026-10-30T12:00:00Z',
