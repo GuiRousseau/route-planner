@@ -16,6 +16,20 @@ export interface RouteResponse {
   }>;
 }
 
+export interface SavedRoute extends RouteResponse {
+  id: string;
+  name: string | null;
+  notes: string;
+  startPoint: RouteStartPoint;
+}
+
+export type SaveRouteRequest = Omit<SavedRoute, 'id'>;
+
+export interface UpdateSavedRouteRequest {
+  name?: string | null;
+  notes?: string;
+}
+
 export interface GpxRequest {
   waypoints: Array<{
     lat: number;

@@ -262,6 +262,89 @@ describe('HomePage', () => {
     expect(screen.getByText('Distance: 4.95 km')).toBeInTheDocument();
   });
 
+  it('saves the generated route without changing its geometry or distance', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => routeResponse })
+      .mockResolvedValueOnce({ ok: true, status: 201 });
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    await user.click(await screen.findByRole('button', { name: 'Generate Running Route' }));
+    await user.click(screen.getByRole('button', { name: 'Download route' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save route' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Route saved to your library.');
+    expect(global.fetch).toHaveBeenLastCalledWith('/saved-routes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: null,
+        notes: '',
+        startPoint: { lat: 40.7128, lon: -74.006 },
+        distanceMeters: routeResponse.distanceMeters,
+        targetDistanceMeters: routeResponse.targetDistanceMeters,
+        waypoints: routeResponse.waypoints,
+      }),
+    });
+    expect(screen.getByText('Distance: 4.95 km')).toBeInTheDocument();
+  });
+
+  it('asks guests to sign in to save while keeping the generated route on the map', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => routeResponse })
+      .mockResolvedValueOnce({ ok: false, status: 401 });
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    await user.click(await screen.findByRole('button', { name: 'Generate Running Route' }));
+    await user.click(screen.getByRole('button', { name: 'Download route' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save route' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sign in or register to save this route. It will stay on the map so you can save it after signing in.'
+    );
+    expect(screen.getByText('Distance: 4.95 km')).toBeInTheDocument();
+  });
+
+  it.each(['network', 'http'])('shows a save error and keeps the route after a %s failure', async (failure) => {
+    const fetchMock = global.fetch as jest.Mock;
+    fetchMock
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => routeResponse });
+    if (failure === 'network') {
+      fetchMock.mockRejectedValueOnce(new Error('Network error'));
+    } else {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+    }
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    await user.click(await screen.findByRole('button', { name: 'Generate Running Route' }));
+    await user.click(screen.getByRole('button', { name: 'Download route' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save route' }));
+
+    const expected = failure === 'network'
+      ? 'Unable to save route. Check your connection and try again.'
+      : 'Unable to save route (HTTP 500). Please try again.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(expected);
+    expect(screen.getByText('Distance: 4.95 km')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download route' })).toBeEnabled();
+  });
+
   it('shows an error and keeps the location when the route has no waypoints', async () => {
     (global.fetch as jest.Mock)
       .mockResolvedValueOnce({

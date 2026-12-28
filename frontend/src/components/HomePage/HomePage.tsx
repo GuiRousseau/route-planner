@@ -10,7 +10,7 @@ import {
   Stack,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import type { RouteRequest, RouteResponse } from '../../../../lib/route-dto';
+import type { RouteRequest, RouteResponse, SaveRouteRequest } from '../../../../lib/route-dto';
 import { LocationResultCard } from './LocationResultCard';
 import { RouteResultCard } from './RouteResultCard';
 
@@ -45,8 +45,10 @@ export function HomePage() {
   const [route, setRoute] = useState<RouteResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [generatingRoute, setGeneratingRoute] = useState(false);
+  const [savingRoute, setSavingRoute] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeNotice, setRouteNotice] = useState<string | null>(null);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,6 +131,42 @@ export function HomePage() {
     }
   };
 
+  const handleSaveRoute = async () => {
+    if (!route || !location || savingRoute) return;
+
+    setSavingRoute(true);
+    setRouteError(null);
+    setRouteNotice(null);
+    const request: SaveRouteRequest = {
+      name: null,
+      notes: '',
+      startPoint: { lat: location.lat, lon: location.lon },
+      distanceMeters: route.distanceMeters,
+      targetDistanceMeters: route.targetDistanceMeters,
+      waypoints: route.waypoints,
+    };
+    try {
+      const response = await fetch('/saved-routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      if (response.status === 401) {
+        setRouteError('Sign in or register to save this route. It will stay on the map so you can save it after signing in.');
+        return;
+      }
+      if (!response.ok) {
+        setRouteError(`Unable to save route (HTTP ${response.status}). Please try again.`);
+        return;
+      }
+      setRouteNotice('Route saved to your library.');
+    } catch {
+      setRouteError('Unable to save route. Check your connection and try again.');
+    } finally {
+      setSavingRoute(false);
+    }
+  };
+
   return (
     <Container maxWidth="sm">
       <Box sx={{ py: 4 }}>
@@ -170,8 +208,11 @@ export function HomePage() {
           <RouteResultCard
             route={route}
             onRegenerateRoute={handleGenerateRoute}
+            onSaveRoute={handleSaveRoute}
+            onSaveError={() => setRouteError('Unable to save route. Please try again.')}
             onDownloadError={() => setRouteError('Failed to download GPX. Please try again.')}
             loading={generatingRoute}
+            saving={savingRoute}
           />
         ) : location && (
           <LocationResultCard
@@ -197,6 +238,15 @@ export function HomePage() {
             onClose={() => setRouteError(null)}
           >
             {routeError}
+          </Alert>
+        </Snackbar>
+        <Snackbar
+          open={routeNotice !== null}
+          autoHideDuration={5000}
+          onClose={() => setRouteNotice(null)}
+        >
+          <Alert severity="success" onClose={() => setRouteNotice(null)}>
+            {routeNotice}
           </Alert>
         </Snackbar>
         <Box component="footer" sx={{ mt: 3, typography: 'caption' }}>
