@@ -104,6 +104,10 @@ Public starts snap to an eligible road. Routing respects pedestrian access tags,
 
 Search for a location in the frontend, generate or regenerate a route, and download it as GPX. The frontend proxy sends `/api` requests to the backend on port `3000`; set `ROUTE_API_TARGET` to change the proxy target.
 
+## Profile integration
+
+The profile editor and SQLite profile repository are not connected to the application yet. Integration requires a server-validated, namespaced account owner key, private authenticated picture delivery, upload validation, and account deletion coordination. Profile writes and deletion must share the account system's cross-process exclusion mechanism before exposing them. The editor must be remounted on account changes and private picture object URLs revoked when no longer needed. The repository's `deleteByUserId` is idempotent and removes the profile and picture together; database journals, backups, and storage media still require an appropriate deletion policy.
+
 ## Notes
 
 - The backend port is fixed at `3000`.
