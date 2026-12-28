@@ -236,6 +236,32 @@ describe('HomePage', () => {
     expect(screen.getByRole('button', { name: 'Regenerate Route' })).toBeEnabled();
   });
 
+  it.each(['network', 'http'])('shows a notification and allows retry after a %s download failure', async (failure) => {
+    const fetchMock = global.fetch as jest.Mock;
+    fetchMock
+      .mockResolvedValueOnce({
+        json: async () => [{ lat: '40.7128', lon: '-74.006', display_name: 'New York' }],
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => routeResponse });
+    if (failure === 'network') {
+      fetchMock.mockRejectedValueOnce(new Error('Network error'));
+    } else {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+    }
+
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByRole('textbox', { name: 'Address or location' }), 'New York');
+    await user.click(screen.getByRole('button', { name: 'Search Location' }));
+    await user.click(await screen.findByRole('button', { name: 'Generate Running Route' }));
+    await user.click(await screen.findByRole('button', { name: 'Download route' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Download GPX' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to download GPX. Please try again.');
+    expect(screen.getByRole('button', { name: 'Download route' })).toBeEnabled();
+    expect(screen.getByText('Distance: 4.95 km')).toBeInTheDocument();
+  });
+
   it('shows an error and keeps the location when the route has no waypoints', async () => {
     (global.fetch as jest.Mock)
       .mockResolvedValueOnce({

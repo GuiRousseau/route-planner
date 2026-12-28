@@ -8,10 +8,11 @@ import type { RouteResponse } from '../../../../lib/route-dto';
 interface RouteResultCardProps {
   route: RouteResponse;
   onRegenerateRoute: () => void;
+  onDownloadError: () => void;
   loading: boolean;
 }
 
-export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResultCardProps) {
+export function RouteResultCard({ route, onRegenerateRoute, onDownloadError, loading }: RouteResultCardProps) {
   const mapElement = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadMenuAnchor, setDownloadMenuAnchor] = useState<HTMLElement | null>(null);
@@ -35,6 +36,8 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    } catch {
+      onDownloadError();
     } finally {
       setDownloading(false);
     }

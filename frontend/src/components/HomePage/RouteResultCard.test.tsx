@@ -20,6 +20,7 @@ it('keeps routes crossing the antimeridian local on the map', () => {
       waypoints: [{ lat: 0, lon: 179.98 }, { lat: 0, lon: -179.99 }, { lat: 0, lon: 179.98 }],
     }}
     onRegenerateRoute={jest.fn()}
+    onDownloadError={jest.fn()}
     loading={false}
   />);
   const calls = jest.mocked(polyline).mock.calls;
@@ -33,6 +34,7 @@ it('downloads a backend GPX file without displaying route coordinates', async ()
   render(<RouteResultCard
     route={{ distanceMeters: 5000, targetDistanceMeters: 5000, waypoints }}
     onRegenerateRoute={jest.fn()}
+    onDownloadError={jest.fn()}
     loading={false}
   />);
 
@@ -72,7 +74,7 @@ it('draws the route in waypoint order, fits it on the map, and cleans up', () =>
     waypoints: [{ lat: 46.8, lon: -71.2 }, { lat: 46.81, lon: -71.21 }, { lat: 46.8, lon: -71.2 }],
   };
   const { unmount } = render(
-    <RouteResultCard route={route} onRegenerateRoute={jest.fn()} loading={false} />
+    <RouteResultCard route={route} onRegenerateRoute={jest.fn()} onDownloadError={jest.fn()} loading={false} />
   );
   const routeMap = jest.mocked(map).mock.results[0].value;
 
