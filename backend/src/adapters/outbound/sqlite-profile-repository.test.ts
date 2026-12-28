@@ -56,4 +56,34 @@ describe('SqliteProfileRepository', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it('persists picture replacement and account-scoped deletion across reopenings', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'route-planner-profile-'));
+    const path = join(directory, 'profiles.sqlite');
+    try {
+      const first = new Database(path);
+      const repository = new SqliteProfileRepository(first);
+      repository.save('alice', 'Alice', { contentType: 'image/png', data: new Uint8Array([1]) });
+      repository.save('bob', 'Bob', { contentType: 'image/png', data: new Uint8Array([2]) });
+      repository.save('alice', 'Alice', { contentType: 'image/jpeg', data: new Uint8Array([3, 4]) });
+      first.close();
+
+      const second = new Database(path);
+      const reopened = new SqliteProfileRepository(second);
+      expect(reopened.get('alice')?.picture).toEqual({ contentType: 'image/jpeg', data: new Uint8Array([3, 4]) });
+      reopened.deleteByUserId('alice');
+      second.close();
+
+      const third = new Database(path);
+      const afterDeletion = new SqliteProfileRepository(third);
+      expect(afterDeletion.get('alice')).toBeNull();
+      expect(afterDeletion.get('bob')).toEqual({
+        name: 'Bob',
+        picture: { contentType: 'image/png', data: new Uint8Array([2]) },
+      });
+      third.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
