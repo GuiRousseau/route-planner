@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { RouteRequest } from '../../../../lib/route-dto.ts';
+import type { GpxRequest } from '../../../../lib/route-dto.ts';
 import {
   type RouteGenerator,
   RouteNetworkNotAvailableError,
@@ -12,6 +13,13 @@ const routeRequestSchema: z.ZodType<RouteRequest> = z.object({
     lat: z.number().min(-90).max(90),
     lon: z.number().min(-180).max(180),
   }),
+});
+
+const gpxRequestSchema: z.ZodType<GpxRequest> = z.object({
+  waypoints: z.array(z.object({
+    lat: z.number().min(-90).max(90),
+    lon: z.number().min(-180).max(180),
+  })).min(2),
 });
 
 export function createRouteRouter(generateRoute: RouteGenerator): Router {
@@ -38,6 +46,33 @@ export function createRouteRouter(generateRoute: RouteGenerator): Router {
         response.status(500).json({ error: 'Failed to generate route' });
       }
     }
+  });
+
+  router.post('/download/gpx', (request: Request, response: Response) => {
+    const parsed = gpxRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({
+        error: 'Request body must contain at least two waypoints with numeric lat and lon',
+      });
+      return;
+    }
+
+    const trackPoints = parsed.data.waypoints
+      .map(({ lat, lon }) => `<trkpt lat="${lat}" lon="${lon}"></trkpt>`)
+      .join('');
+    const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Route Planner" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Planned route</name>
+    <trkseg>${trackPoints}</trkseg>
+  </trk>
+</gpx>`;
+
+    response
+      .status(200)
+      .set('Content-Type', 'application/gpx+xml; charset=utf-8')
+      .set('Content-Disposition', 'attachment; filename="route.gpx"')
+      .send(gpx);
   });
 
   return router;

@@ -170,6 +170,7 @@ export function HomePage() {
           <RouteResultCard
             route={route}
             onRegenerateRoute={handleGenerateRoute}
+            onDownloadError={() => setRouteError('Failed to download GPX. Please try again.')}
             loading={generatingRoute}
           />
         ) : location && (

@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { Button, Card, CardContent, CircularProgress, Typography } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import { Box, Button, Card, CardContent, CircularProgress, IconButton, Menu, MenuItem, Typography } from '@mui/material';
+import DownloadIcon from '@mui/icons-material/Download';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { map, polyline, tileLayer, type LatLngTuple } from 'leaflet';
 import type { RouteResponse } from '../../../../lib/route-dto';
@@ -7,13 +8,40 @@ import type { RouteResponse } from '../../../../lib/route-dto';
 interface RouteResultCardProps {
   route: RouteResponse;
   onRegenerateRoute: () => void;
+  onDownloadError: () => void;
   loading: boolean;
 }
 
-export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResultCardProps) {
+export function RouteResultCard({ route, onRegenerateRoute, onDownloadError, loading }: RouteResultCardProps) {
   const mapElement = useRef<HTMLDivElement>(null);
-  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Route Planner" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Planned route</name><trkseg>${route.waypoints.map(({ lat, lon }) => `<trkpt lat="${lat}" lon="${lon}"></trkpt>`).join('')}</trkseg></trk></gpx>`;
+  const [downloading, setDownloading] = useState(false);
+  const [downloadMenuAnchor, setDownloadMenuAnchor] = useState<HTMLElement | null>(null);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const response = await fetch('/api/download/gpx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ waypoints: route.waypoints }),
+      });
+      if (!response.ok) throw new Error('Failed to export route as GPX');
+
+      const gpx = await response.blob();
+      const downloadUrl = URL.createObjectURL(gpx);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = 'route.gpx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    } catch {
+      onDownloadError();
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     if (!mapElement.current) return;
@@ -40,26 +68,37 @@ export function RouteResultCard({ route, onRegenerateRoute, loading }: RouteResu
   return (
     <Card sx={{ mt: 4 }} data-testid="route-result">
       <CardContent>
-        <Typography variant="h5" component="h2" gutterBottom>
-          Planned Route
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+          <Typography variant="h5" component="h2">
+            Planned Route
+          </Typography>
+          <IconButton
+            aria-label="Download route"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(downloadMenuAnchor)}
+            title="Download route"
+            disabled={loading || downloading}
+            onClick={(event) => setDownloadMenuAnchor(event.currentTarget)}
+          >
+            {downloading ? <CircularProgress size={20} /> : <DownloadIcon />}
+          </IconButton>
+          <Menu
+            anchorEl={downloadMenuAnchor}
+            open={Boolean(downloadMenuAnchor)}
+            onClose={() => setDownloadMenuAnchor(null)}
+          >
+            <MenuItem onClick={() => {
+              setDownloadMenuAnchor(null);
+              void handleDownload();
+            }}>
+              Download GPX
+            </MenuItem>
+          </Menu>
+        </Box>
         <Typography gutterBottom>
           Distance: {(route.distanceMeters / 1000).toFixed(2)} km
         </Typography>
         <div ref={mapElement} className="route-map" role="region" aria-label="Planned route map" />
-        <details>
-          <summary>Route coordinates</summary>
-          <ol aria-label="Route coordinates">
-            {route.waypoints.map(({ lat, lon }, index) => (
-              <li key={index}>Latitude {lat}, longitude {lon}</li>
-            ))}
-          </ol>
-        </details>
-        <Typography>
-          <a href={`data:application/gpx+xml;charset=utf-8,${encodeURIComponent(gpx)}`} download="route.gpx">
-            Download route as GPX for a navigation app
-          </a>
-        </Typography>
         <Button
           fullWidth
           variant="contained"

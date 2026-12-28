@@ -15,3 +15,10 @@ export interface RouteResponse {
     lon: number;
   }>;
 }
+
+export interface GpxRequest {
+  waypoints: Array<{
+    lat: number;
+    lon: number;
+  }>;
+}
