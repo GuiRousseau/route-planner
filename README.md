@@ -104,6 +104,22 @@ Public starts snap to an eligible road. Routing respects pedestrian access tags,
 
 Search for a location in the frontend, generate or regenerate a route, and download it as GPX. The frontend proxy sends `/api` requests to the backend on port `3000`; set `ROUTE_API_TARGET` to change the proxy target.
 
+## Saved-route integration (not yet enabled)
+
+The backend includes a SQLite saved-route repository and HTTP router, but they are not mounted in the application until account authentication and deletion are integrated. They do not automatically save generated routes.
+
+The repository takes a SQLite file path; create its parent directory before opening it, keep the file on persistent storage, restrict access to the application account, and back it up with a SQLite-compatible backup process. Account-deletion procedures must also account for retained backups. Each instance must use the same persistent database to share routes. The repository creates its table and index on first open and should be closed on shutdown.
+
+The planned authenticated API is:
+
+- `POST /saved-routes`: create a route from `{ name: string | null, notes: string, startPoint, distanceMeters, targetDistanceMeters, waypoints }`; returns the route with a unique `id`.
+- `GET /saved-routes?q=...`: list the current user's routes, optionally searching name, ID, or notes.
+- `GET /saved-routes/:id`: retrieve a route.
+- `PATCH /saved-routes/:id`: update `name` and/or `notes`; route geometry and distance remain unchanged.
+- `DELETE /saved-routes/:id`: delete a route.
+
+Coordinates use `{ lat, lon }`, and waypoints require at least two coordinates. The router's identity resolver must obtain the opaque owner ID only from a validated server session, never from client input. The account deletion flow must call `deleteByUserId` and prevent concurrent writes for that account through the entire cleanup and deletion operation. Until that shared synchronization and session revalidation exist, the router must not be enabled.
+
 ## Notes
 
 - The backend port is fixed at `3000`.
