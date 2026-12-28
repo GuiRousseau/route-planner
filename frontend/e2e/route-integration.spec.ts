@@ -38,8 +38,20 @@ test('generates a real route through the Vite proxy', async ({ page }) => {
   expect(route.distanceMeters).toBeGreaterThanOrEqual(4500);
   expect(route.distanceMeters).toBeLessThanOrEqual(5500);
   expect(route.waypoints.length).toBeGreaterThan(2);
+  expect(route.waypoints[0]).toEqual(route.waypoints.at(-1));
+  expect(new Set(route.waypoints.map((point: { lat: number; lon: number }) => `${point.lat},${point.lon}`)).size)
+    .toBeGreaterThan(route.waypoints.length / 2);
   await expect(page.getByRole('region', { name: 'Planned route map' })).toBeVisible();
   await expect(page.getByText(`Distance: ${(route.distanceMeters / 1000).toFixed(2)} km`)).toBeVisible();
+  const regeneration = page.waitForResponse('**/api/route');
+  await page.getByRole('button', { name: 'Regenerate Route' }).click();
+  const regeneratedResponse = await regeneration;
+  expect(regeneratedResponse.status()).toBe(200);
+  const regenerated = await regeneratedResponse.json();
+  expect(regenerated.distanceMeters).toBeGreaterThanOrEqual(4500);
+  expect(regenerated.distanceMeters).toBeLessThanOrEqual(5500);
+  expect(regenerated.waypoints[0]).toEqual(regenerated.waypoints.at(-1));
+  await expect(page.getByText(`Distance: ${(regenerated.distanceMeters / 1000).toFixed(2)} km`)).toBeVisible();
   const heading = await page.getByRole('heading', { name: 'Planned Route' }).boundingBox();
   const downloadButton = await page.getByRole('button', { name: 'Download route' }).boundingBox();
   expect(heading).not.toBeNull();
@@ -56,6 +68,6 @@ test('generates a real route through the Vite proxy', async ({ page }) => {
   if (!path) throw new Error('GPX download was not saved');
   const gpx = await readFile(path, 'utf8');
   expect(download.suggestedFilename()).toBe('route.gpx');
-  expect(gpx.match(/<trkpt /g)).toHaveLength(route.waypoints.length);
-  expect(gpx).toContain(`<trkpt lat="${route.waypoints[0].lat}" lon="${route.waypoints[0].lon}">`);
+  expect(gpx.match(/<trkpt /g)).toHaveLength(regenerated.waypoints.length);
+  expect(gpx).toContain(`<trkpt lat="${regenerated.waypoints[0].lat}" lon="${regenerated.waypoints[0].lon}">`);
 });
