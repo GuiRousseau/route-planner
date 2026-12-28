@@ -2,17 +2,29 @@ import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Card, CardContent, CircularProgress, IconButton, Menu, MenuItem, Typography } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
 import { map, polyline, tileLayer, type LatLngTuple } from 'leaflet';
 import type { RouteResponse } from '../../../../lib/route-dto';
 
 interface RouteResultCardProps {
   route: RouteResponse;
   onRegenerateRoute: () => void;
+  onSaveRoute: () => Promise<void>;
+  onSaveError: () => void;
   onDownloadError: () => void;
   loading: boolean;
+  saving: boolean;
 }
 
-export function RouteResultCard({ route, onRegenerateRoute, onDownloadError, loading }: RouteResultCardProps) {
+export function RouteResultCard({
+  route,
+  onRegenerateRoute,
+  onSaveRoute,
+  onSaveError,
+  onDownloadError,
+  loading,
+  saving,
+}: RouteResultCardProps) {
   const mapElement = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadMenuAnchor, setDownloadMenuAnchor] = useState<HTMLElement | null>(null);
@@ -40,6 +52,15 @@ export function RouteResultCard({ route, onRegenerateRoute, onDownloadError, loa
       onDownloadError();
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setDownloadMenuAnchor(null);
+    try {
+      await onSaveRoute();
+    } catch {
+      onSaveError();
     }
   };
 
@@ -77,10 +98,10 @@ export function RouteResultCard({ route, onRegenerateRoute, onDownloadError, loa
             aria-haspopup="menu"
             aria-expanded={Boolean(downloadMenuAnchor)}
             title="Download route"
-            disabled={loading || downloading}
+            disabled={loading || downloading || saving}
             onClick={(event) => setDownloadMenuAnchor(event.currentTarget)}
           >
-            {downloading ? <CircularProgress size={20} /> : <DownloadIcon />}
+            {downloading || saving ? <CircularProgress size={20} /> : <DownloadIcon />}
           </IconButton>
           <Menu
             anchorEl={downloadMenuAnchor}
@@ -92,6 +113,10 @@ export function RouteResultCard({ route, onRegenerateRoute, onDownloadError, loa
               void handleDownload();
             }}>
               Download GPX
+            </MenuItem>
+            <MenuItem onClick={() => void handleSave()} disabled={saving}>
+              <BookmarkAddIcon fontSize="small" sx={{ mr: 1 }} />
+              Save route
             </MenuItem>
           </Menu>
         </Box>
