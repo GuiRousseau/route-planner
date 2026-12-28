@@ -59,3 +59,40 @@ test('generates a real route through the Vite proxy', async ({ page }) => {
   expect(gpx.match(/<trkpt /g)).toHaveLength(route.waypoints.length);
   expect(gpx).toContain(`<trkpt lat="${route.waypoints[0].lat}" lon="${route.waypoints[0].lon}">`);
 });
+
+test('saves the real generated route through the route action menu', async ({ page }) => {
+  const startPoint = { lat: 46.8, lon: -71.2 };
+  await page.route('https://nominatim.openstreetmap.org/**', (request) =>
+    request.fulfill({
+      json: [{ lat: String(startPoint.lat), lon: String(startPoint.lon), display_name: 'Fixture location' }],
+    })
+  );
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Address or location' }).fill('Fixture location');
+  await page.getByRole('button', { name: 'Search Location' }).click();
+
+  const routeResponse = page.waitForResponse('**/api/route');
+  await page.getByRole('button', { name: 'Generate Running Route' }).click();
+  const generatedRoute = await (await routeResponse).json();
+  await expect(page.getByText(`Distance: ${(generatedRoute.distanceMeters / 1000).toFixed(2)} km`)).toBeVisible();
+
+  let savedRoute: unknown;
+  await page.route('**/saved-routes', async (request) => {
+    expect(request.request().method()).toBe('POST');
+    savedRoute = request.request().postDataJSON();
+    await request.fulfill({ status: 201, json: { id: 'isolated-e2e-route' } });
+  });
+  await page.getByRole('button', { name: 'Download route' }).click();
+  await page.getByRole('menuitem', { name: 'Save route' }).click();
+
+  await expect(page.getByRole('alert')).toContainText('Route saved to your library.');
+  expect(savedRoute).toEqual({
+    name: null,
+    notes: '',
+    startPoint,
+    distanceMeters: generatedRoute.distanceMeters,
+    targetDistanceMeters: generatedRoute.targetDistanceMeters,
+    waypoints: generatedRoute.waypoints,
+  });
+  await expect(page.getByText(`Distance: ${(generatedRoute.distanceMeters / 1000).toFixed(2)} km`)).toBeVisible();
+});
