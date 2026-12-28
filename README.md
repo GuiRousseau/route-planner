@@ -104,6 +104,23 @@ Public starts snap to an eligible road. Routing respects pedestrian access tags,
 
 Search for a location in the frontend, generate or regenerate a route, and download it as GPX. The frontend proxy sends `/api` requests to the backend on port `3000`; set `ROUTE_API_TARGET` to change the proxy target.
 
+## Optional accounts
+
+Accounts use self-hosted [Better Auth](https://www.better-auth.com/) with Bun SQLite. Set both variables before starting the backend:
+
+```bash
+export BETTER_AUTH_URL=http://localhost:5173
+export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
+```
+
+Keep the secret stable across restarts and out of source control; changing it invalidates existing sessions and encrypted provider tokens. Use the public frontend HTTPS origin in production, without a trailing slash. The app must serve `/api/auth/*` unchanged to the backend and strip `/api` from the other API paths, as the development proxy does. Without these variables accounts are disabled and guest route generation remains available. A partially configured account service fails startup.
+
+To enable Google sign-in, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and register `https://YOUR_ORIGIN/api/auth/google/callback/google` as the provider's redirect URI. To enable Apple, set `APPLE_CLIENT_ID` to the Service ID and `APPLE_CLIENT_SECRET` to the signed client-secret JWT, and register `https://YOUR_ORIGIN/api/auth/apple/callback/apple`. Replace `https://YOUR_ORIGIN` with the public origin; Apple requires a publicly reachable HTTPS domain and its client secret must be rotated before it expires. Missing provider credentials disable that provider. Never commit credentials or secrets.
+
+The three methods have separate SQLite stores, even when email addresses match; accounts are not linked. `AUTH_DATABASE_DIR` selects their persistent directory (default `backend/data/auth` when run from the backend). Protect and back up this directory and its SQLite files. Better Auth migrates its own schema at startup. Run a single application instance against a local persistent volume. Authentication rate limits use the database and the direct socket IP; a reverse proxy must also enforce per-client rate limits at the edge because the backend sees the proxy's address. Do not expose the backend directly around the proxy.
+
+Account-specific server routes must resolve the session with `AuthService.getPrincipal()` and use its opaque namespaced `userId`, never a client-supplied owner or an email address. When profile, picture and saved-route storage are integrated, wire their idempotent cleanup through `deleteUserData`. Cleanup failures abort account deletion and can be retried. Before enabling those features, implement shared cross-process exclusion around account mutations and deletion, revalidate the session under that guard, and keep it through deletion; otherwise concurrent writes can recreate data after cleanup. The present app does not yet include those feature stores or that guard.
+
 ## Notes
 
 - The backend port is fixed at `3000`.
